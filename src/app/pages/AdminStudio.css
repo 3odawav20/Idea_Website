@@ -303,3 +303,16 @@
 [data-theme="light"] .ids-root .ids-denied{background:#fff;color:#222}
 [data-theme="light"] .ids-root .ids-denied p{color:#555}
 [data-theme="light"] .ids-root :is(input,select){color-scheme:light}
+
+/* Respect the document direction; keep mobile navigation reachable and keyboard-safe. */
+.ids-root[dir="rtl"]{direction:rtl}
+@media(max-width:850px){
+  .ids-sidebar:not(.is-open){visibility:hidden;pointer-events:none}
+  .ids-sidebar.is-open{visibility:visible}
+  .ids-root[dir="rtl"] .ids-sidebar{left:auto;right:0;transform:translateX(110%)}
+  .ids-root[dir="rtl"] .ids-sidebar.is-open{transform:translateX(0)}
+  .ids-root[dir="rtl"] .ids-sidebar-close{right:auto;left:10px}
+  .ids-sidebar{padding-bottom:max(16px,env(safe-area-inset-bottom,0px))}
+  .ids-sidebar-close,.ids-hamburger{min-width:44px;min-height:44px;color:var(--ids-text)}
+  .ids-navlink{min-height:44px}
+}

@@ -131,3 +131,9 @@
 .icc-apply a{color:var(--icc-accent)}
 @media(max-width:1000px){.icc-body{grid-template-columns:210px minmax(0,1fr)}.icc-stats{grid-template-columns:repeat(2,1fr)}.icc-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){.icc-body{grid-template-columns:minmax(0,1fr)}.icc-side{position:static}.icc-company-title,.icc-top,.icc-filter{flex-wrap:wrap}.icc-main{padding:12px}.icc-fields{grid-template-columns:1fr}.icc-product-head{align-items:flex-start}.icc-product-icon{width:46px;height:46px}.icc-product-tools>span{width:100%}}
+
+/* Mobile team tools: prevent long names and emails from forcing page overflow. */
+#company-team{scroll-margin-top:80px}
+.icc-member>span{min-width:0;overflow-wrap:anywhere}
+.icc-member>svg{flex-shrink:0}
+@media(max-width:700px){.icc-member{flex-wrap:wrap}.icc-member>span{flex:1 1 130px}.icc-member button,.icc-inline button,.icc-top>button,.icc-product-tools button{min-height:44px;max-width:100%;white-space:normal}.icc-stats>div{min-width:0;overflow-wrap:anywhere}.icc-filter label{min-width:0;max-width:100%}.icc-inline label{max-width:100%}}

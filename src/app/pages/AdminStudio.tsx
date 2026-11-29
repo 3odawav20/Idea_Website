@@ -125,6 +125,12 @@ export function AdminStudioLayout() {
   const { locale } = useI18n();
   const ar = locale === "ar";
   const [menu, setMenu] = useState(false);
+  useEffect(() => {
+    if (!menu) return;
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") setMenu(false); };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [menu]);
 
   if (!session || session.role !== "admin") {
     return (
@@ -168,7 +174,7 @@ export function AdminStudioLayout() {
       <div className="ids-ambient one" aria-hidden="true" />
       <div className="ids-ambient two" aria-hidden="true" />
       <div className="ids-layout">
-        <aside className={"ids-sidebar" + (menu ? " is-open" : "")}>
+        <aside id="idea-admin-navigation" className={"ids-sidebar" + (menu ? " is-open" : "")}>
           <div className="ids-brand">
             <Link to="/admin" onClick={() => setMenu(false)}>
               <span className="ids-brand-mark">
@@ -242,7 +248,7 @@ export function AdminStudioLayout() {
         <div className="ids-main">
           <header className="ids-topbar">
             <div>
-              <button className="ids-hamburger" aria-label="Open admin navigation" onClick={() => setMenu(true)}>
+              <button className="ids-hamburger" aria-controls="idea-admin-navigation" aria-expanded={menu} aria-label={ar ? "فتح قائمة الإدارة" : "Open admin navigation"} onClick={() => setMenu(true)}>
                 <Menu size={21} />
               </button>
               <span className="ids-breadcrumb">
