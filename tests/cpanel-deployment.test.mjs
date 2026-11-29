@@ -51,3 +51,13 @@ test("automatic cPanel sync and manual deployment share the same publication mar
   assert.ok(gitignore.includes("package-lock.json"));
   assert.match(release, /cpanel-publish-frontend\.py/);
 });
+
+
+test("frontend staging has a bounded runtime; deliberate AI standby does not disable other checks", () => {
+  assert.match(release, /timeout --signal=TERM --kill-after=60s 30m/);
+  assert.match(publisher, /status==b"503"/);
+  assert.match(publisher, /v\.get\("standby"\) is True/);
+  assert.match(publisher, /AI_BACKEND_STANDBY/);
+  assert.match(publisher, /health\(\)!=health_before/);
+  assert.match(publisher, /Live PHP\/MySQL accounts health gate failed/);
+});
