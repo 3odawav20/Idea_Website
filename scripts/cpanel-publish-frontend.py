@@ -2,7 +2,7 @@
 """Publish a tested frontend on cPanel; never replace APIs, MySQL or routing config.
 Called with deploy.lock held by cpanel-safe-release.sh. Python 3.6 compatible.
 """
-import os, sys, re, hashlib, shutil, tempfile, json, subprocess
+import os, sys, re, hashlib, shutil, tempfile, json, subprocess, time
 from pathlib import Path
 os.umask(0o077)
 ROOT=Path("/home/lsenet5/idea_release_staging")
@@ -109,9 +109,16 @@ def main():
             atomic_copy(src,dst,mode);installed.append(rel)
         for m in manifest:
             if digest(LIVE/m["path"])!=m["new"]:raise RuntimeError("Published digest mismatch")
+        # Reverse proxies may briefly serve the previous HTML after atomic
+        # replacement. Require the new entrypoints on every public route;
+        # use a fresh verification URL and bounded retries, never skip a route.
         for route in ("/","/ai-room-visualizer","/products","/product/aqua-39","/login","/business","/account","/admin","/room-designer/3d"):
-            data=fetch(route+"?idea_release="+sha[:12])
-            if not all(e in data for e in entries):raise RuntimeError("Live route mismatch "+route)
+            for delay in (0,1,2,4,8,16):
+                if delay:time.sleep(delay)
+                probe=route+"?idea_release="+sha[:12]+"&idea_probe="+os.urandom(8).hex()
+                data=fetch(probe)
+                if all(e in data for e in entries):break
+            else:raise RuntimeError("Live route mismatch "+route)
         for e in entries:
             if hashlib.sha256(fetch(e.decode("ascii"))).hexdigest()!=digest(stage/e.decode("ascii").lstrip("/")):raise RuntimeError("Served bundle mismatch")
         if protected()!=before:raise RuntimeError("Protected PHP/config/data changed")
