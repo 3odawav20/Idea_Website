@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import ts from 'typescript';
+const source=fs.readFileSync(new URL('../src/engine/rendering/material.ts',import.meta.url),'utf8');
+const code=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+const {solve,inverseHomography}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+test('linear solver reproduces a known system',()=>{const x=solve([[2,1],[1,3]],[5,7]);assert.ok(Math.abs(x[0]-1.6)<1e-8);assert.ok(Math.abs(x[1]-1.8)<1e-8)});
+test('projective calibration maps four real-coordinate corners to unit plane',()=>{const q=[{x:200,y:200},{x:800,y:170},{x:1100,y:700},{x:20,y:710}],h=inverseHomography(q,1200,800),expected=[[0,0],[1,0],[1,1],[0,1]];q.forEach((p,i)=>{const x=p.x/1200,y=p.y/800,d=h[2]*x+h[5]*y+h[8],u=(h[0]*x+h[3]*y+h[6])/d,v=(h[1]*x+h[4]*y+h[7])/d;assert.ok(Math.abs(u-expected[i][0])<1e-5);assert.ok(Math.abs(v-expected[i][1])<1e-5)})});
+test('degenerate plane is rejected rather than simulated',()=>assert.throws(()=>inverseHomography([{x:0,y:0},{x:0,y:0},{x:0,y:0},{x:0,y:0}],100,100)));
