@@ -146,6 +146,18 @@
     min-width: 0; max-width: 100%; font-size: 16px !important;
   }
 }
+@media (max-width: 680px) {
+  /* Override the shared floating drawer cap at phone widths only. */
+  .idea-navigation-drawer {
+    width: auto; max-width: none; inset-inline: 0;
+    max-height: calc(100vh - 54px);
+    max-height: calc(100dvh - 54px);
+  }
+  .idea-navigation-content :is(.idea-navigation-controls > a, .idea-navigation-controls > button, .idea-navigation-top > button, .idea-navigation-tools > a) {
+    min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center;
+  }
+  .idea-navigation-content { padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px)); }
+}
 @media (max-width: 600px) {
   html[data-theme] .idea-material-catalogue :is(.idea-material-featured, .idea-material-main-layout) {
     grid-template-columns: minmax(0, 1fr); padding-inline: 8px;

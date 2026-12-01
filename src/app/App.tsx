@@ -160,7 +160,7 @@ export default function App() {
                 <Route path="ads" element={<BusinessAdvertising mode="supplier" />} />
                 <Route path="subscription" element={<BusinessSubscriptionPage />} />
                 <Route path="reports" element={<BusinessReports />} />
-                <Route path="team" element={<BusinessReports />} />
+                <Route path="team" element={<CompanyControlCenter mode="supplier" focusTeam />} />
                 <Route path="settings" element={<BusinessSettings />} />
               </Route>
               </Route>

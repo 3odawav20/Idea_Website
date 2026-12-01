@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import {
   Building2, Check, CircleAlert, Layers3, LockKeyhole, Package, PauseCircle,
@@ -37,7 +37,7 @@ const CATEGORIES = [
 
 type CategoryId = (typeof CATEGORIES)[number]["id"];
 
-export function CompanyControlCenter({ mode }: { mode: "admin" | "supplier" }) {
+export function CompanyControlCenter({ mode, focusTeam = false }: { mode: "admin" | "supplier"; focusTeam?: boolean }) {
   const { session } = useBackend();
   const { locale } = useI18n();
   const ar = locale === "ar";
@@ -47,6 +47,8 @@ export function CompanyControlCenter({ mode }: { mode: "admin" | "supplier" }) {
   const [companyId, setCompanyId] = useState("");
   const [listings, setListings] = useState<MarketplaceProduct[]>([]);
   const [members, setMembers] = useState<MarketplaceStaffMember[]>([]);
+  const [staffError, setStaffError] = useState("");
+  const teamHeading = useRef<HTMLDivElement>(null);
   const [brand, setBrand] = useState("");
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
@@ -101,17 +103,21 @@ export function CompanyControlCenter({ mode }: { mode: "admin" | "supplier" }) {
     if (!companyId) {
       setListings([]);
       setMembers([]);
+      setStaffError("");
       return;
     }
     setLoading(true);
     setError("");
     try {
-      const [products, staff] = await Promise.all([
+      setStaffError("");
+      const [products, staff] = await Promise.allSettled([
         fetchCompanyProducts(companyId),
-        fetchCompanyStaff(companyId).catch(() => [] as MarketplaceStaffMember[]),
+        fetchCompanyStaff(companyId),
       ]);
-      setListings(products);
-      setMembers(staff);
+      if (products.status === "fulfilled") setListings(products.value);
+      else { setListings([]); setError(describeDashboardError(products.reason, locale)); }
+      if (staff.status === "fulfilled") setMembers(staff.value);
+      else { setMembers([]); setStaffError(describeDashboardError(staff.reason, locale)); }
     } catch (e) {
       setError(describeDashboardError(e, locale));
     } finally {
@@ -132,6 +138,12 @@ export function CompanyControlCenter({ mode }: { mode: "admin" | "supplier" }) {
     setFilter("");
     setConfirmCompanyAction(null);
   }, [companyId]);
+
+  useEffect(() => {
+    if (focusTeam && companyId && !loading && teamHeading.current) {
+      teamHeading.current.scrollIntoView({ block: "start", behavior: "auto" });
+    }
+  }, [focusTeam, companyId, loading]);
 
   const brands = useMemo(
     () => [...new Set(listings.map((x) => brandLabel(x.brand, ar)))].sort(),
@@ -750,11 +762,12 @@ export function CompanyControlCenter({ mode }: { mode: "admin" | "supplier" }) {
                 )}
               </div>
 
-              <div className="icc-section-title">
+              <div className="icc-section-title" id="company-team" ref={teamHeading}>
                 <Users size={17} />
                 <h3>{ar ? "مديرو الشركة والمفوّضون" : "Company Managers & Staff"}</h3>
               </div>
-              <section className="icc-team">
+              <section className="icc-team" aria-labelledby="company-team">
+                {staffError && <div role="alert" className="icc-error">{staffError}</div>}
                 {canTeam && company.status === "verified" && (
                   <form className="icc-inline" onSubmit={(e) => void invite(e)}>
                     <label>
@@ -800,7 +813,7 @@ export function CompanyControlCenter({ mode }: { mode: "admin" | "supplier" }) {
                     </div>
                   );
                 })}
-                {!members.length && (
+                {!loading && !staffError && !members.length && (
                   <p style={{ color: "var(--idea-text-muted)", fontSize: 13 }}>
                     {ar ? "لا يوجد مفوضون إضافيون مسجلون بعد." : "No additional staff members registered."}
                   </p>

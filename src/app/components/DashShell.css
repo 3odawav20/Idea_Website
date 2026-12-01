@@ -309,3 +309,12 @@
     animation: none;
   }
 }
+
+@media(max-width:640px){
+  .idea-dash-rail-head>div{min-width:0;overflow-wrap:anywhere}
+  .idea-dash-mobile-toggle{min-height:44px;flex-shrink:0}
+  .idea-dash-nav :is(a,button){min-height:44px}
+  .idea-dash-kpi{min-width:0;padding:12px;overflow-wrap:anywhere}
+  .idea-dash-header>div,.idea-dash-toolbar>*{min-width:0;max-width:100%}
+  .idea-dash-toolbar :is(input,select){min-height:44px}
+}
