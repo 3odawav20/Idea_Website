@@ -220,7 +220,7 @@ export function Home() {
       <section className="idea-home-section"><div className="idea-home-newsletter"><div><h2>{text("Stay inspired.", "خليك دايمًا مُلهم.", "Gardez l’inspiration.")}</h2><p>{text("Read the latest IDEA guides. Email subscriptions will be available once the mailing service is connected.", "تابع أحدث أدلة IDEA. الاشتراك البريدي هيتاح بعد ربط خدمة المراسلات.", "Consultez les guides IDEA. Les emails seront disponibles après connexion du service.")}</p></div><Link className="idea-home-text-link" to="/updates">{text("Updates", "التحديثات", "Actualités")} <ArrowRight size={16}/></Link></div></section>
       <section className="idea-home-section">
         <h2 className="idea-home-centered-title">{t("home.sanitary")}</h2>
-        <div className="w-full h-[440px] sm:h-[500px] md:h-[560px] relative overflow-hidden">
+        <div className="idea-home-gallery-viewport w-full h-[440px] sm:h-[500px] md:h-[560px] relative overflow-hidden">
           <CircularGallery items={sanitaryGalleryItems} radius={460} autoRotateSpeed={0.04} />
         </div>
       </section>

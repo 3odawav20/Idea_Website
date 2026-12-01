@@ -39,6 +39,18 @@ export function AskIdea() {
   const ar = locale === "ar";
   const tr = (arabic: string, english: string) => ar ? arabic : english;
   const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState<{left:number;top:number} | null>(() => {
+    try { const saved = JSON.parse(sessionStorage.getItem("idea-assistant-position") || "null"); return saved && Number.isFinite(saved.left) && Number.isFinite(saved.top) ? saved : null; } catch { return null; }
+  });
+  const drag = useRef<{id:number;x:number;y:number;left:number;top:number;width:number;height:number;moved:boolean} | null>(null);
+  const suppressClick = useRef(false);
+  const launcherRef = useRef<HTMLButtonElement>(null);
+  const constrain = (left:number,top:number,width:number,height:number) => ({left:Math.max(12,Math.min(innerWidth-width-12,left)),top:Math.max(68,Math.min(innerHeight-height-28,top))});
+  useEffect(() => {
+    const resize = () => { const el = launcherRef.current; if(el) setPosition(p => p ? constrain(p.left,p.top,el.offsetWidth,el.offsetHeight) : null); };
+    resize(); window.addEventListener("resize",resize); return () => window.removeEventListener("resize",resize);
+  },[]);
+  useEffect(() => { try { if(position) sessionStorage.setItem("idea-assistant-position", JSON.stringify(position)); } catch {} },[position]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -94,7 +106,7 @@ export function AskIdea() {
     }
   };
 
-  return <aside className="idea-ask-root" aria-label="Ask IDEA">
+  return <aside className="idea-ask-root" aria-label="Ask IDEA" style={!open && position ? { inset:"auto", ...position } : undefined}>
     {open && <section className="idea-ask-panel" role="dialog" aria-modal="false" aria-label="Ask IDEA">
       <header className="idea-ask-header">
         <div className="idea-ask-identity"><span className="idea-ask-spark"><Sparkles size={17} /></span>
@@ -139,7 +151,11 @@ export function AskIdea() {
       </form>
       <p className="idea-ask-disclaimer">{tr("المواصفات من الكتالوج، والتوافر والسعر يحددهم المورد.", "Catalogue specifications only. Supplier confirms stock and pricing.")}</p>
     </section>}
-    <button type="button" className="idea-ask-launcher" onClick={() => setOpen(value => !value)}
+    <button ref={launcherRef} type="button" className="idea-ask-launcher" onClick={e => { if(e.detail && suppressClick.current){suppressClick.current=false;return;} setOpen(v=>!v); }}
+      onPointerDown={e=>{if(open || e.button!==0 || !e.isPrimary)return; const rect=e.currentTarget.getBoundingClientRect();suppressClick.current=false;drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,left:rect.left,top:rect.top,width:e.currentTarget.offsetWidth,height:e.currentTarget.offsetHeight,moved:false};e.currentTarget.setPointerCapture(e.pointerId);}}
+      onPointerMove={e=>{const d=drag.current;if(!d||d.id!==e.pointerId)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;if(!d.moved&&Math.hypot(dx,dy)<8)return;d.moved=true;suppressClick.current=true;setPosition(constrain(d.left+dx,d.top+dy,d.width,d.height));}}
+      onPointerUp={e=>{if(drag.current?.id===e.pointerId)drag.current=null;}}
+      onPointerCancel={()=>{drag.current=null;suppressClick.current=true;}}
       aria-label={open ? tr("إغلاق ask IDEA", "Close ask IDEA") : tr("افتح ask IDEA", "Open ask IDEA")}
       aria-expanded={open} title="ask IDEA">
       <span className="idea-ask-launcher-logo"><IdeaLogo compact /></span>

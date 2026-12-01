@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router";
-import { Search, Heart, FileText, Globe, Menu, X, Sun, Moon, User } from "lucide-react";
+import { Search, Heart, FileText, Globe, X, Sun, Moon, User } from "lucide-react";
 import { useI18n } from "../i18n/i18n";
 import { useTheme } from "../theme/theme";
 import { useStore } from "../store/store";
@@ -8,6 +8,7 @@ import { useBackend } from "../backend/db";
 import { fetchPublicMarketplaceTicker, type MarketplaceAnnouncement } from "../backend/dashboardApi";
 import { IdeaLogo } from "./IdeaLogo";
 import { DiscoveryNavigation } from "./DiscoveryNavigation";
+import { NavigationMenu, NavigationMenuList, NavigationMenuItem, NavigationMenuTrigger, NavigationMenuContent, NavigationMenuLink } from "./ui/navigation-menu";
 import "./Header.css";
 
 export function Header() {
@@ -16,12 +17,24 @@ export function Header() {
   const { products, favorites, quote } = useStore();
   const { session } = useBackend();
   const [q, setQ] = useState("");
+  const [viewportWidth, setViewportWidth] = useState(() => document.documentElement.clientWidth);
+  useEffect(() => {
+    const update = () => setViewportWidth(document.documentElement.clientWidth);
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    observer?.observe(document.documentElement);
+    window.addEventListener("resize", update);
+    window.visualViewport?.addEventListener("resize", update);
+    update();
+    return () => { observer?.disconnect(); window.removeEventListener("resize", update); window.visualViewport?.removeEventListener("resize", update); };
+  }, []);
   const [open, setOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const accountPopup = useRef<HTMLDivElement>(null);
+  const brandPopup = useRef<HTMLDivElement>(null);
   const [scrolled, setScrolled] = useState(false);
   const [announcement, setAnnouncement] = useState<MarketplaceAnnouncement | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, key } = useLocation();
   const isHome = pathname === "/";
   const isOverlayRoute =
     isHome ||
@@ -48,29 +61,38 @@ export function Header() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
   const text = (en: string, ar: string, fr: string) => ({ en, ar, fr })[locale];
-  useEffect(() => {
-    const node = dialog.current;
-    if (!node) return;
-    if (open && !node.open) node.showModal();
-    else if (!open && node.open) node.close();
-  }, [open]);
+
   // Navigation via browser history also closes the menu, including on iOS Safari.
-  useEffect(() => { setOpen(false); }, [pathname]);
+  useLayoutEffect(() => { setOpen(false); setAccountOpen(false); }, [key]);
+  useEffect(() => {
+    if (!accountOpen && !open) return;
+    const pointer = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (!accountPopup.current?.contains(target)) setAccountOpen(false);
+      if (!brandPopup.current?.contains(target)) setOpen(false);
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (accountOpen) { setAccountOpen(false); accountPopup.current?.querySelector("button")?.focus(); }
+      else if (open) { setOpen(false); brandPopup.current?.querySelector("button")?.focus(); }
+    };
+    document.addEventListener("pointerdown", pointer);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("pointerdown", pointer); document.removeEventListener("keydown", escape); };
+  }, [accountOpen, open]);
   const account = session ? session.role === "business" ? "/business" : session.role === "admin" ? "/admin" : "/account" : "/login";
-  const controls = <>
+  const controls = (insideMenu = false) => <>
     <span className="idea-header-languages"><Globe size={15} aria-hidden="true" />
       {(["en", "ar", "fr"] as const).map(code => <button key={code} aria-label={{en:"English",ar:"العربية",fr:"Français"}[code]} aria-pressed={locale === code} onClick={() => setLocale(code)}>{code.toUpperCase()}</button>)}
     </span>
     <button onClick={toggle} aria-label={text("Toggle theme", "تغيير المظهر", "Changer le thème")} title={text("Toggle theme", "تغيير المظهر", "Changer le thème")}>{mode === "dark" ? <Sun size={21} /> : <Moon size={21} />}</button>
     <Link className="idea-header-favorites" to="/favorites" aria-label={t("fav.title")} onClick={() => setOpen(false)}><Heart size={20} />{favorites.length > 0 && <small>{favorites.length}</small>}</Link>
     <Link to="/request-quote/new" aria-label={t("quote.title")} onClick={() => setOpen(false)}><FileText size={19} />{quote.length > 0 && <small>{quote.length}</small>}</Link>
-    <Link
-      to={account}
-      className={session ? "idea-header-account is-signed-in" : "idea-header-account"}
-      aria-label={session ? `${t("nav.account")} — ${session.name}` : t("nav.signIn")}
-      title={session ? `${session.name}${session.email ? ` (${session.email})` : ""}` : t("nav.signIn")}
-      onClick={() => setOpen(false)}
-    >
+    {!insideMenu && <div className="idea-account-navigation" ref={accountPopup}>
+    <button type="button" className={session ? "idea-header-account is-signed-in" : "idea-header-account"}
+      aria-label={session ? t("nav.account") + " — " + session.name : text("Account options","خيارات الحساب","Options du compte")}
+      aria-expanded={accountOpen} aria-controls="idea-header-account-dropdown"
+      onClick={() => { setOpen(false); setAccountOpen(v => !v); }}>
       {session ? (
         session.photoURL ? (
           <img
@@ -87,12 +109,49 @@ export function Header() {
       ) : (
         <User size={20} />
       )}
-    </Link>
+    </button>
+    {accountOpen && <div id="idea-header-account-dropdown" className="idea-header-account-dropdown" dir={locale === "ar" ? "rtl" : "ltr"}>
+      {session ? <Link to={account} onClick={() => setAccountOpen(false)}>{session.role === "admin" ? text("Admin dashboard","لوحة الإدارة","Administration") : session.role === "business" ? text("Company dashboard","لوحة الشركة","Espace entreprise") : t("nav.account")}</Link> : <>
+        <Link to="/login" onClick={() => setAccountOpen(false)}>{t("nav.signIn")}</Link>
+        <Link to="/register/customer" onClick={() => setAccountOpen(false)}>{text("Create customer account","إنشاء حساب عميل","Créer un compte client")}</Link>
+        <Link to="/business/login" onClick={() => setAccountOpen(false)}>{text("Company sign in","دخول الشركات","Connexion entreprise")}</Link>
+        <Link to="/admin/login" onClick={() => setAccountOpen(false)}>{text("Admin sign in","دخول الإدارة","Connexion administration")}</Link>
+      </>}
+    </div>}
+    </div>}
+
   </>;
   return <>
-    <header className={`idea-reference-header${isHome ? " idea-reference-header--home" : ""}${isOverlayRoute ? " idea-reference-header--overlay" : ""}${scrolled ? " is-scrolled" : ""}${open ? " is-menu-open" : ""}`}>
-      <div className="idea-reference-header-row" dir="ltr">
-        <Link className="idea-reference-logo" to="/" aria-label={text("IDEA — Home", "الرئيسية — IDEA", "IDEA — Accueil")}><IdeaLogo compact /></Link>
+    <header dir="ltr" style={viewportWidth <= 1024 ? {width:viewportWidth,maxWidth:"100vw",marginLeft:0,marginRight:"auto"} : undefined} className={`idea-reference-header${isHome ? " idea-reference-header--home" : ""}${isOverlayRoute ? " idea-reference-header--overlay" : ""}${scrolled ? " is-scrolled" : ""}${open ? " is-menu-open" : ""}`}>
+      <div className="idea-reference-header-row" dir="ltr" style={viewportWidth <= 1024 ? {width:viewportWidth,maxWidth:"100%",marginLeft:0,marginRight:"auto"} : undefined}>
+        <div ref={brandPopup} className="idea-brand-anchor"><NavigationMenu viewport={false} dir="ltr" value={open ? "main" : ""} onValueChange={v => { setOpen(v === "main"); if(v) setAccountOpen(false); }} className="idea-brand-navigation" aria-label={text("Site navigation","قائمة الموقع","Navigation du site")}>
+          <NavigationMenuList className="idea-brand-list">
+            <NavigationMenuItem value="main">
+              <NavigationMenuTrigger showChevron={false} className="idea-reference-logo idea-brand-menu-trigger" aria-label={text("Open site navigation","فتح قائمة الموقع","Ouvrir la navigation")} onPointerMove={e => e.preventDefault()} onPointerLeave={e => e.preventDefault()}><IdeaLogo compact /></NavigationMenuTrigger>
+              <NavigationMenuContent id="idea-navigation-drawer" className="idea-navigation-drawer idea-radix-dropdown" dir={locale === "ar" ? "rtl" : "ltr"} onPointerLeave={e => e.preventDefault()} onInteractOutside={e => { if (brandPopup.current?.contains(e.target as Node)) e.preventDefault(); }}>
+      <div className="idea-navigation-content">
+        <div className="idea-navigation-top"><strong>{text("Menu", "القائمة", "Menu")}</strong><button onClick={() => setOpen(false)} aria-label={text("Close menu", "إغلاق القائمة", "Fermer le menu")}><X size={22} /></button></div>
+        <div className="idea-navigation-controls">{controls(true)}</div>
+        <form onSubmit={event => { event.preventDefault(); navigate(`/products?q=${encodeURIComponent(q)}`); setOpen(false); }}>
+          <input aria-label={t("search.placeholder")} placeholder={t("search.placeholder")} value={q} onChange={event => setQ(event.target.value)} />
+          <button type="submit" aria-label={text("Search", "بحث", "Rechercher")}><Search size={20} /></button>
+        </form>
+        <DiscoveryNavigation onNavigate={() => setOpen(false)} />
+        <nav className="idea-navigation-tools">
+          <NavigationMenuLink asChild><Link to="/" onClick={() => setOpen(false)}>{text("Home","الرئيسية","Accueil")}</Link></NavigationMenuLink>
+          <Link to={session && !["business", "admin"].includes(session.role) ? "/account" : "/register/customer"} onClick={() => setOpen(false)}>{text("Customer account", "حساب اليوزر", "Compte client")}</Link>
+          <Link to={session?.role === "business" ? "/business" : "/register/business"} onClick={() => setOpen(false)}>{text("Business account", "حساب الشركات", "Compte entreprise")}</Link>
+          <Link to={session?.role === "admin" ? "/admin" : "/admin/login"} onClick={() => setOpen(false)}>{text("Admin access", "دخول الإدارة", "Accès admin")}</Link>
+          <Link to="/room-designer/3d" onClick={() => setOpen(false)}>{text("3D Studio", "استوديو ثلاثي الأبعاد", "Studio 3D")}</Link>
+          <a href="/ai-room-visualizer/" onClick={() => setOpen(false)}>{t("nav.visualizer")}</a>
+          <Link to={account} onClick={() => setOpen(false)}>{session ? t("nav.account") : t("nav.signIn")}</Link>
+        </nav>
+      </div>
+              </NavigationMenuContent>
+            </NavigationMenuItem>
+          </NavigationMenuList>
+        </NavigationMenu></div>
+
         <div className="idea-reference-ticker">
           <div className="idea-catalogue-announcement" dir={locale === "ar" ? "rtl" : "ltr"}>
             <span aria-hidden="true">✦</span>
@@ -112,28 +171,8 @@ export function Header() {
             )}
           </div>
         </div>
-        <div className="idea-reference-actions">{controls}</div>
-        <button className="idea-menu-btn" aria-label={text("Menu", "القائمة", "Menu")} aria-haspopup="dialog" aria-expanded={open} aria-controls="idea-navigation-drawer" onClick={() => setOpen(true)}><Menu size={21} /></button>
+        <div className="idea-reference-actions">{controls()}</div>
       </div>
     </header>
-    <dialog ref={dialog} id="idea-navigation-drawer" className="idea-navigation-drawer" dir={locale === "ar" ? "rtl" : "ltr"} aria-label={text("Site menu", "قائمة الموقع", "Menu du site")} onClose={() => setOpen(false)} onCancel={() => setOpen(false)} onClick={event => { if (event.target === event.currentTarget) setOpen(false); }}>
-      <div className="idea-navigation-content">
-        <div className="idea-navigation-top"><strong>{text("Menu", "القائمة", "Menu")}</strong><button onClick={() => setOpen(false)} aria-label={text("Close menu", "إغلاق القائمة", "Fermer le menu")}><X size={22} /></button></div>
-        <div className="idea-navigation-controls">{controls}</div>
-        <form onSubmit={event => { event.preventDefault(); navigate(`/products?q=${encodeURIComponent(q)}`); setOpen(false); }}>
-          <input aria-label={t("search.placeholder")} placeholder={t("search.placeholder")} value={q} onChange={event => setQ(event.target.value)} />
-          <button type="submit" aria-label={text("Search", "بحث", "Rechercher")}><Search size={20} /></button>
-        </form>
-        <DiscoveryNavigation onNavigate={() => setOpen(false)} />
-        <nav className="idea-navigation-tools">
-          <Link to={session && !["business", "admin"].includes(session.role) ? "/account" : "/register/customer"} onClick={() => setOpen(false)}>{text("Customer account", "حساب اليوزر", "Compte client")}</Link>
-          <Link to={session?.role === "business" ? "/business" : "/register/business"} onClick={() => setOpen(false)}>{text("Business account", "حساب الشركات", "Compte entreprise")}</Link>
-          <Link to={session?.role === "admin" ? "/admin" : "/admin/login"} onClick={() => setOpen(false)}>{text("Admin access", "دخول الإدارة", "Accès admin")}</Link>
-          <Link to="/room-designer/3d" onClick={() => setOpen(false)}>{text("3D Studio", "استوديو ثلاثي الأبعاد", "Studio 3D")}</Link>
-          <Link to="/ai-room-visualizer" onClick={() => setOpen(false)}>{t("nav.visualizer")}</Link>
-          <Link to={account} onClick={() => setOpen(false)}>{session ? t("nav.account") : t("nav.signIn")}</Link>
-        </nav>
-      </div>
-    </dialog>
   </>;
 }

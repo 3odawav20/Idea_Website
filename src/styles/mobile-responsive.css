@@ -184,3 +184,13 @@
   .idea-material-grid.is-list .idea-glare-product-card .idea-glare-product-inner { grid-template-columns: minmax(0, 1fr); }
   .idea-material-grid.is-list .idea-material-card-media { max-width: 160px !important; margin-inline: auto; }
 }
+
+/* Keep decorative 3D galleries inside the mobile layout; the document itself
+   stays in normal vertical scroll flow, including WebKit and RTL. */
+@media (max-width: 1024px) {
+  html { width: 100%; max-width: 100vw; min-width: 0; overflow-x: hidden; }
+  body, #root { width: 100%; max-width: 100vw; min-width: 0; margin-inline: 0; overflow-x: clip; }
+  #root main, #root main > div { min-width: 0; max-width: 100%; }
+  .idea-home-gallery-viewport { width: 100%; max-width: 100%; overflow: hidden; contain: paint; }
+  .idea-reference-header { flex: 0 0 var(--idea-header-height); }
+}

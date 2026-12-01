@@ -698,3 +698,32 @@ html[lang="en"] .idea-navigation-drawer .idea-discovery-nav-item > button {
     transform: none !important;
   }
 }
+
+/* Anchored IDEA logo and account dropdowns */
+.idea-brand-navigation {position:relative;flex:none;max-width:none;}
+.idea-brand-list {margin:0;padding:0;list-style:none;}
+.idea-brand-navigation .idea-brand-menu-trigger {background:transparent;border:0;box-shadow:none;min-height:44px;padding:0;display:flex;width:auto;}
+.idea-brand-navigation .idea-radix-dropdown {position:absolute!important;inset:calc(100% + 7px) auto auto 0!important;top:calc(100% + 7px)!important;left:0!important;right:auto!important;margin:0!important;width:min(420px,calc(100vw - 32px))!important;max-width:calc(100vw - 32px);max-height:calc(100dvh - 70px);overflow:auto!important;padding:0!important;border:1px solid rgba(128,128,128,.18);border-radius:14px;background:rgba(21,20,20,.88)!important;color:#f5f5f5!important;box-shadow:0 8px 26px rgba(0,0,0,.14);-webkit-backdrop-filter:blur(26px);backdrop-filter:blur(26px);}
+.idea-brand-navigation .idea-radix-dropdown[data-state=open] {animation:idea-menu-drop .25s cubic-bezier(.16,1,.3,1) both;}
+.idea-brand-navigation .idea-radix-dropdown[data-state=closed] {animation:idea-menu-rise .16s ease both;pointer-events:none;}
+@keyframes idea-menu-rise {to{opacity:0;transform:translateY(-8px) scale(.985)}}
+.idea-brand-navigation .idea-navigation-content {padding:12px 16px;}
+.idea-brand-navigation .idea-navigation-top {justify-content:flex-end;margin:0;padding:0;border:0;}
+.idea-brand-navigation .idea-navigation-top strong {display:none;}
+.idea-brand-navigation .idea-navigation-content :is(a,button){color:inherit;}
+.idea-brand-navigation .idea-navigation-controls {gap:5px;justify-content:flex-start;margin-bottom:8px;flex-wrap:wrap;}
+.idea-account-navigation {position:relative;display:flex;flex:none;}
+.idea-account-navigation > button{min-width:44px;min-height:44px;}
+.idea-header-account-dropdown {position:absolute;z-index:5;top:calc(100% + 8px);right:0;width:min(244px,calc(100vw - 32px));padding:8px;border:1px solid rgba(128,128,128,.18);border-radius:12px;background:rgba(21,20,20,.9);color:#f5f5f5;box-shadow:0 8px 26px rgba(0,0,0,.14);-webkit-backdrop-filter:blur(22px);backdrop-filter:blur(22px);animation:idea-menu-drop .22s ease both;}
+.idea-reference-header .idea-header-account-dropdown a {display:flex;align-items:center;min-height:44px;padding:8px 10px;color:inherit!important;text-shadow:none!important;border-radius:8px;}
+.idea-header-account-dropdown a:hover {background:rgba(255,114,0,.13);}
+html[data-theme=light] .idea-brand-navigation .idea-radix-dropdown,html[data-theme=light] .idea-header-account-dropdown {background:rgba(255,255,255,.94)!important;color:#222!important;}
+html[data-theme=light] .idea-brand-navigation .idea-radix-dropdown :is(a,button) {color:inherit!important;text-shadow:none!important;}
+@media(max-width:680px){.idea-brand-navigation .idea-radix-dropdown{width:min(420px,calc(100vw - max(12px,env(safe-area-inset-left)) - max(12px,env(safe-area-inset-right))))!important;max-width:calc(100vw - 24px);max-height:calc(100dvh - 72px);}.idea-brand-navigation .idea-navigation-content{padding:10px 12px max(10px,env(safe-area-inset-bottom));}.idea-brand-navigation .idea-navigation-controls .idea-header-languages{display:flex;}.idea-account-navigation >button{min-width:40px;}}
+@media(prefers-reduced-motion:reduce){.idea-brand-navigation .idea-radix-dropdown,.idea-header-account-dropdown{animation:none!important;}}
+
+.idea-brand-anchor{position:relative;flex:none;min-width:0}.idea-reference-header.is-menu-open,.idea-reference-header:has(.idea-header-account-dropdown){z-index:98}.idea-brand-navigation .idea-radix-dropdown{max-height:calc(100dvh - 72px - env(safe-area-inset-bottom,0px))}.idea-brand-navigation .idea-radix-dropdown:focus-visible{outline-offset:-2px}
+
+@media(max-width:1024px){.idea-reference-header{max-width:100vw}.idea-reference-header-row{width:100%;max-width:100vw;box-sizing:border-box}.idea-reference-actions .idea-account-navigation>button{min-width:44px!important;min-height:44px!important}.idea-reference-header .idea-reference-actions > :is(a,button){min-width:40px;min-height:44px}.idea-brand-navigation .idea-radix-dropdown{max-width:calc(100vw - 24px)} } @media(max-width:375px){.idea-brand-navigation .idea-reference-logo .idea-official-logo--compact{width:86px!important}.idea-reference-header-row{gap:2px!important}.idea-reference-header .idea-reference-actions > :is(a,button){min-width:36px!important}.idea-reference-actions .idea-account-navigation>button{min-width:40px!important}}
+
+@media(max-width:1024px){.idea-reference-header{align-self:flex-start;direction:ltr}.idea-brand-navigation .idea-radix-dropdown{left:0!important;right:auto!important;transform-origin:top left}}

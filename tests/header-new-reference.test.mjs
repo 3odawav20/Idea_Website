@@ -13,7 +13,7 @@ test("New Header: one transparent borderless blurred glass bar with logo, ticker
   assert.match(header, /<IdeaLogo compact \/>/);
   assert.match(header, /idea-reference-ticker/);
   assert.match(header, /idea-reference-actions/);
-  assert.match(header, /idea-menu-btn/);
+  assert.doesNotMatch(header, /idea-menu-btn/); assert.match(header, /idea-brand-menu-trigger/);
   assert.match(css, /--idea-header-height:\s*52px/);
   assert.match(css, /background:\s*transparent/);
   assert.match(css, /border:\s*0/);
@@ -29,15 +29,15 @@ test("New Header: seamlessly overlays full-bleed hero without solid fill or bord
   assert.doesNotMatch(home, /<HeroCarousel \/>/);
 });
 
-test("New Header: all links remain inside accessible hamburger dialog", () => {
-  assert.match(header, /aria-controls="idea-navigation-drawer"/);
-  assert.match(header, /aria-haspopup="dialog"/);
-  assert.match(header, /onCancel=\{\(\) => setOpen\(false\)\}/);
+test("New Header: all links remain inside accessible anchored Radix navigation", () => {
+  assert.match(header, /id="idea-navigation-drawer"/);
+  assert.match(header, /<NavigationMenuTrigger/);
+  assert.match(header, /e\.key !== "Escape"/);
   assert.match(header, /<DiscoveryNavigation onNavigate=\{\(\) => setOpen\(false\)\}/);
   for (const route of ["/showrooms","/downloads","/projects","/journal","/contact","/products"]) {
     assert.ok(navigation.includes(route), route);
   }
-  assert.match(css, /\.idea-navigation-drawer\[open\]\s*\{[\s\S]*?animation:\s*idea-menu-drop/);
+  assert.match(css, /\.idea-radix-dropdown\[data-state=open\]\s*\{[\s\S]*?animation:\s*idea-menu-drop/);
 });
 
 test("New Header: iPhone, iPad, wide desktop and motion preferences", () => {

@@ -13,13 +13,41 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 def fetch(path):
     return subprocess.check_output(["curl","--fail","--silent","--show-error","--max-time","25","-A",UA,"-H","Cache-Control: no-cache","https://idea-dh.com"+path])
+def static_visualizer_health():
+    root=LIVE/"ai-room-visualizer"
+    index=root/"index.html"
+    html=fetch("/ai-room-visualizer/")
+    if html!=index.read_bytes():
+        raise RuntimeError("Active static visualizer document mismatch")
+    entries=re.findall(rb'/ai-room-visualizer/assets/index-[A-Za-z0-9_-]+\.(?:js|css)',html)
+    if len(entries)!=2 or not any(e.endswith(b".js") for e in entries) or not any(e.endswith(b".css") for e in entries):
+        raise RuntimeError("Active static visualizer entrypoints missing")
+    for e in entries:
+        route=e.decode("ascii")
+        if hashlib.sha256(fetch(route)).hexdigest()!=digest(LIVE/route.lstrip("/")):
+            raise RuntimeError("Active static visualizer bundle mismatch: "+route)
+    for rel in ("storefront-entry.js","models/manifest.json"):
+        if hashlib.sha256(fetch("/ai-room-visualizer/"+rel)).hexdigest()!=digest(root/rel):
+            raise RuntimeError("Active static visualizer resource mismatch: "+rel)
+    for rel in ("models/segformer_b0_uint8.onnx","models/yolo11n_seg_uint8.onnx","models/mobilesam_encoder_uint8.onnx","models/mobilesam_decoder_uint8.onnx","runtime/opencv.js"):
+        if not (root/rel).is_file() or (root/rel).stat().st_size==0:
+            raise RuntimeError("Active static visualizer resource missing: "+rel)
+
 def health():
     a=json.loads(fetch("/api/accounts.php?action=health"))
-    v=json.loads(fetch("/api/visualize.php?action=health"))
-    if not (a.get("ok") and a.get("backend")=="php-mysql" and v.get("ok") and v.get("auth")=="IDEASESSID" and v.get("provider",{}).get("configured") and v.get("provider",{}).get("runtime_ready")):
-        raise RuntimeError("Live PHP/MySQL/visualizer health gate failed")
+    response=subprocess.check_output(["curl","--silent","--show-error","--max-time","25","-A",UA,"-H","Cache-Control: no-cache","--write-out","\n%{http_code}","https://idea-dh.com/api/visualize.php?action=health"])
+    body,status=response.rsplit(b"\n",1)
+    v=json.loads(body)
+
+    if not (a.get("ok") and a.get("backend")=="php-mysql"):
+        raise RuntimeError("Live PHP/MySQL health gate failed")
+    legacy_ready=status==b"200" and v.get("ok") and v.get("auth")=="IDEASESSID" and v.get("provider",{}).get("configured") and v.get("provider",{}).get("runtime_ready")
+    approved_standby=status==b"503" and v.get("standby") is True and v.get("code")=="AI_BACKEND_STANDBY" and v.get("ok") is False
+    if not (legacy_ready or approved_standby):
+        raise RuntimeError("Unexpected legacy visualizer health state")
+    static_visualizer_health()
 def protected():
-    paths=[LIVE/".htaccess"]+list((LIVE/"api").rglob("*"))+list((LIVE/"data").rglob("*"))
+    paths=[LIVE/".htaccess"]+list((LIVE/"api").rglob("*"))+list((LIVE/"data").rglob("*"))+list((LIVE/"ai-room-visualizer"/"assets").rglob("*"))+list((LIVE/"ai-room-visualizer"/"models").rglob("*"))+[LIVE/"ai-room-visualizer"/"index.html", LIVE/"ai-room-visualizer"/"storefront-entry.js", LIVE/"ai-room-visualizer"/"runtime"/"opencv.js"]
     return {str(p.relative_to(LIVE)):digest(p) for p in paths if p.is_file() and not p.is_symlink()}
 def mkdir_public(p):
     if p==LIVE:return
@@ -56,6 +84,7 @@ def main():
     if len(entries)!=2 or not any(e.endswith(b".js") for e in entries) or not any(e.endswith(b".css") for e in entries):raise RuntimeError("Unexpected Vite entrypoints")
     for e in entries:
         if not (stage/e.decode("ascii").lstrip("/")).is_file():raise RuntimeError("Missing Vite entrypoint")
+    if b"/ai-room-visualizer/storefront-entry.js" not in html:raise RuntimeError("Missing active visualizer routing bridge")
     before=protected();health()
     backup=Path(tempfile.mkdtemp(prefix="auto_live_backup_"+sha[:12]+"_",dir=str(ROOT)))
     changed=[];skipped=[]
@@ -100,7 +129,7 @@ def main():
             atomic_copy(src,dst,mode);installed.append(rel)
         for m in manifest:
             if digest(LIVE/m["path"])!=m["new"]:raise RuntimeError("Published digest mismatch")
-        for route in ("/","/ai-room-visualizer","/products","/product/aqua-39","/login","/business","/account","/admin","/room-designer/3d"):
+        for route in ("/","/products","/product/aqua-39","/login","/business","/account","/admin","/room-designer/3d"):
             data=fetch(route+"?idea_release="+sha[:12])
             if not all(e in data for e in entries):raise RuntimeError("Live route mismatch "+route)
         for e in entries:
