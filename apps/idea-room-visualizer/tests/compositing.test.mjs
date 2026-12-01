@@ -14,6 +14,7 @@ function loadTs(relPath) {
 
 const { applyLightingAndAlphaBlend, opaqueSurfaceAlpha } = await loadTs('../src/engine/pipeline/stage5LightingBlend.ts');
 const { estimateContourPerspectiveQuad } = await loadTs('../src/engine/pipeline/stage4Perspective.ts');
+const { recordMaskStroke, applyManualMask } = await loadTs('../src/engine/pipeline/manualMask.ts');
 const studioSrc = fs.readFileSync(new URL('../src/studio.tsx', import.meta.url), 'utf8');
 const workerSrc = fs.readFileSync(new URL('../src/workers/vision.worker.ts', import.meta.url), 'utf8');
 const licensesSrc = fs.readFileSync(new URL('../src/LicensesView.tsx', import.meta.url), 'utf8');
@@ -68,8 +69,8 @@ test('Stage 4 contour quad covers all contour points with convex floor perspecti
   assert.ok(quad[0].x <= 180 && quad[1].x >= 420 && quad[2].x >= 580 && quad[3].x <= 20);
 });
 
-test('Zero manual drawing tools, zero main-thread OpenCV/blending, and lock/timeout guards in studio UI', () => {
-  assert.doesNotMatch(studioSrc, /4-point plane|Protect an object|Brush size|smartErase|smartAdd|catalogue-live\.json/);
+test('The studio sends mask brush edits to the worker and keeps OpenCV/blending off the main thread', () => {
+  assert.match(studioSrc, /type: 'edit-mask'/);
   assert.doesNotMatch(studioSrc, /warpSurfaceTextureOpenCV|applyLightingAndAlphaBlend|loadOpenCV/);
   assert.match(studioSrc, /local-catalogue\.json/);
   assert.match(studioSrc, /isProcessing/);
@@ -78,6 +79,24 @@ test('Zero manual drawing tools, zero main-thread OpenCV/blending, and lock/time
   assert.match(studioSrc, /LicensesView/);
   assert.match(licensesSrc, /Ultralytics Enterprise License/);
   assert.match(licensesSrc, /Apache License 2\.0/);
+});
+
+test('An eraser removes both masks and a manual pencil assigns pixels to exactly one surface', () => {
+  const width = 32, height = 24, length = width * height;
+  const floor = new Uint8Array(length).fill(255);
+  const wall = new Uint8Array(length);
+  const protection = new Uint8Array(length).fill(255);
+  const base = { floor, wall, protection, floorAlpha: floor, wallAlpha: wall };
+  const edit = new Uint8Array(length);
+  const points = [[.25, .5], [.75, .5]];
+  const mid = 12 * width + 16;
+  recordMaskStroke(edit, width, height, {mode: 'erase', surface: 'floor', size: 12, points});
+  const erased = applyManualMask(base, edit);
+  assert.deepEqual([erased.floor[mid], erased.wall[mid], erased.floor[0]], [0, 0, 255]);
+  recordMaskStroke(edit, width, height, {mode: 'paint', surface: 'wall', size: 12, points});
+  const painted = applyManualMask(base, edit);
+  assert.deepEqual([painted.floor[mid], painted.wall[mid], painted.protection[mid]], [0, 255, 0]);
+  assert.deepEqual([base.floor[mid], base.wall[mid], base.protection[mid]], [255, 0, 255]);
 });
 
 test('Web Worker executes all 5 stages (SegFormer, YOLO, MobileSAM, OpenCV warp, Blending) with lock and numThreads=2', () => {

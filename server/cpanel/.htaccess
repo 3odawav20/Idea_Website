@@ -2,6 +2,9 @@ Options -MultiViews
 DirectoryIndex index.html
 RewriteEngine On
 
+# Retire the public endpoints for the former hosted visualizer and Ask IDEA widget.
+RewriteRule ^api/(visualize|ask-idea)\.php(?:/|$) - [G,END,NC]
+
 # Never rewrite API calls to the SPA entry point.
 RewriteRule ^api/ - [END]
 RewriteCond %{REQUEST_FILENAME} -f [OR]

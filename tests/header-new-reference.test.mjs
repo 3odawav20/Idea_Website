@@ -13,7 +13,8 @@ test("New Header: one transparent borderless blurred glass bar with logo, ticker
   assert.match(header, /<IdeaLogo compact \/>/);
   assert.match(header, /idea-reference-ticker/);
   assert.match(header, /idea-reference-actions/);
-  assert.match(header, /idea-menu-btn/);
+  assert.match(header, /idea-brand-menu-trigger/);
+  assert.doesNotMatch(header, /className="idea-menu-btn"/);
   assert.match(css, /--idea-header-height:\s*52px/);
   assert.match(css, /background:\s*transparent/);
   assert.match(css, /border:\s*0/);
@@ -29,7 +30,7 @@ test("New Header: seamlessly overlays full-bleed hero without solid fill or bord
   assert.doesNotMatch(home, /<HeroCarousel \/>/);
 });
 
-test("New Header: all links remain inside accessible hamburger dialog", () => {
+test("New Header: all links remain inside the accessible logo dropdown", () => {
   assert.match(header, /aria-controls="idea-navigation-drawer"/);
   assert.match(header, /aria-haspopup="dialog"/);
   assert.match(header, /onCancel=\{\(\) => setOpen\(false\)\}/);

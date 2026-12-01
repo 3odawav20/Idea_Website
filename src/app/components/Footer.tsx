@@ -1,5 +1,5 @@
 import { Link } from "react-router";
-import { ArrowUpRight, CalendarDays, FileText, Layers3, Mail, Sparkles } from "lucide-react";
+import { ArrowUpRight, CalendarDays, FileText, Layers3, Mail, CreditCard, WalletCards, Smartphone, CalendarClock, Store } from "lucide-react";
 import { FooterBackgroundGradient, TextHoverEffect } from "@/components/ui/hover-footer";
 import { useI18n } from "../i18n/i18n";
 import { IdeaLogo } from "./IdeaLogo";
@@ -33,8 +33,7 @@ export function Footer() {
     ] },
     { title: text("Connect & plan", "تواصل وخطط", "Contact & conception"), links: [
       ["/contact", text("Contact & appointments", "التواصل والمواعيد", "Contact & rendez-vous")],
-      ["/room-designer/3d", text("Offline 3D Studio", "استوديو 3D بدون AI", "Studio 3D hors ligne")],
-      ["/ai-room-visualizer", t("nav.visualizer")],
+      ["/room-designer/3d", text("Offline 3D Studio", "استوديو ثلاثي الأبعاد", "Studio 3D hors ligne")],
       ["/favorites", t("fav.title")],
       ["/request-quote/new", text("Request a quote", "اطلب عرض سعر", "Demander un devis")],
       ["/updates", text("Email updates", "التحديثات البريدية", "Actualités email")],
@@ -86,7 +85,6 @@ export function Footer() {
               <p>{t("tagline")}</p>
               <div className="idea-footer-mini-links">
                 <Link to="/room-designer/3d"><Layers3 size={17} aria-hidden="true" /> {text("3D Studio", "استوديو 3D", "Studio 3D")}</Link>
-                <Link to="/ai-room-visualizer"><Sparkles size={17} aria-hidden="true" /> {t("nav.visualizer")}</Link>
               </div>
               <ul className="idea-footer-contact" aria-label={text("Contact", "التواصل", "Contact")}>
                 {contactInfo.map(({ icon: Icon, label, href, external }) => (
@@ -106,6 +104,23 @@ export function Footer() {
               ))}
             </nav>
           </div>
+          <section className="idea-payment-preview" aria-label={text("Planned payment methods", "طرق الدفع المخطط لها", "Modes de paiement prévus")}>
+            <div>
+              <h3>{text("Payment methods", "طرق الدفع", "Modes de paiement")}</h3>
+              <p>{text("Preview · Online payments are not active yet.", "عرض مبدئي · الدفع الإلكتروني لسه غير مفعّل.", "Aperçu · Le paiement en ligne n’est pas encore actif.")}</p>
+            </div>
+            <ul>
+              {[
+                { icon: CreditCard, name: text("Cards", "البطاقات", "Cartes"), methods: "Visa · Mastercard · Amex" },
+                { icon: WalletCards, name: text("Mobile wallets", "محافظ الموبايل", "Portefeuilles mobiles"), methods: "Vodafone Cash · Orange Cash · e& money · WE Pay" },
+                { icon: Smartphone, name: text("Digital wallets", "المحافظ الرقمية", "Portefeuilles numériques"), methods: "Apple Pay · Google Pay" },
+                { icon: CalendarClock, name: text("Installments", "التقسيط", "Paiement échelonné"), methods: "valU · Sympl · Souhoola · Halan · TRU · MOGO" },
+                { icon: Store, name: text("Cash outlets", "منافذ الدفع", "Points de paiement"), methods: "Fawry" },
+              ].map(({ icon: Icon, name, methods }) => (
+                <li key={name}><Icon size={20} aria-hidden="true" /><span><b>{name}</b><small dir="ltr">{methods}</small></span></li>
+              ))}
+            </ul>
+          </section>
           <div className="idea-footer-bottom">
             <span>© {new Date().getFullYear()} IDEA. {text("All rights reserved.", "جميع الحقوق محفوظة.", "Tous droits réservés.")}</span>
             <nav className="idea-footer-legal-bar" aria-label={text("Legal links", "الروابط القانونية", "Liens légaux")}>

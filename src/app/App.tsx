@@ -1,5 +1,5 @@
-import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router";
-import { lazy, Suspense } from "react";
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from "react-router";
+import { lazy, Suspense, useEffect } from "react";
 import "../styles/index.css";
 import { I18nProvider } from "./i18n/i18n";
 import { ThemeProvider } from "./theme/theme";
@@ -14,7 +14,6 @@ import { ProductDetail } from "./pages/ProductDetail";
 import { Favorites } from "./pages/Favorites";
 import { RequestQuote } from "./pages/RequestQuote";
 import { HowItWorks } from "./pages/Static";
-import { AiVisualizerStudio } from "./pages/AiVisualizerStudio";
 import { Login, Register, RegisterCustomer, RegisterBusiness, BusinessLogin, AdminLogin, RoleSelect } from "./pages/Auth";
 import {
   AccountLayout, AccountProfile, AccountInbox, AccountRequests, AccountRequestOffers,
@@ -56,6 +55,17 @@ function ProtectedRoute({ roles }: { roles?: Role[] }) {
   return <Outlet />;
 }
 
+function RoomVisualizerEntry() {
+  const { search, hash } = useLocation();
+  const href = '/ai-room-visualizer/' + search + hash;
+
+  useEffect(() => {
+    window.location.replace(href);
+  }, [href]);
+
+  return null;
+}
+
 export default function App() {
   return (
     // MARKER-MAKE-KIT-INVOKED  MARKER-MAKE-KIT-DISCOVERY-READ  MARKER-MAKE-KIT-TOKENS-READ  MARKER-MAKE-KIT-FINAL-CHECK-READ
@@ -78,7 +88,7 @@ export default function App() {
               <Route path="/product/:slug" element={<ProductDetail />} />
               <Route path="/favorites" element={<Favorites />} />
               <Route path="/how-it-works" element={<HowItWorks />} />
-              <Route path="/ai-room-visualizer" element={<AiVisualizerStudio />} />
+              <Route path="/ai-room-visualizer" element={<RoomVisualizerEntry />} />
               <Route path="/surface-styles" element={<SurfaceStyles />} />
 
               {["about", "showrooms", "downloads", "projects", "journal", "videos", "glossary", "contact", "updates"].map(path => <Route key={path} path={`/${path}`} element={<Resources />} />)}
@@ -117,7 +127,7 @@ export default function App() {
 
               {/* Room designer */}
               <Route path="/room-designer" element={<Navigate to="/room-designer/3d" replace />} />
-              <Route path="/room-designer/photo-guide" element={<Navigate to="/ai-room-visualizer" replace />} />
+              <Route path="/room-designer/photo-guide" element={<RoomVisualizerEntry />} />
               <Route path="/room-designer/new" element={<Navigate to="/room-designer/3d" replace />} />
               <Route path="/room-designer/3d" element={<Suspense fallback={<div style={{padding:32}}>Loading 3D studio…</div>}><Room3DStudio /></Suspense>} />
               <Route path="/room-designer/project/:projectId" element={<Navigate to="/account/room-projects" replace />} />

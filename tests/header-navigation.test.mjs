@@ -40,5 +40,5 @@ test("Menu supports Arabic RTL, modal dismissal, and retained account links",()=
   assert.match(header,/<DiscoveryNavigation onNavigate=\{\(\) => setOpen\(false\)\}/);
   assert.match(header,/Link to=\{account\}/);
   assert.match(header,/Link to="\/room-designer\/3d"/);
-  assert.match(header,/Link to="\/ai-room-visualizer"/);
+  assert.match(header,/<a className="idea-navigation-visualizer" href="\/ai-room-visualizer\/">/);
 });

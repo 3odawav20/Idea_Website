@@ -15,6 +15,7 @@ import { runStage3Morphology } from '../engine/pipeline/stage3Morphology';
 import { refineRoomEdges } from '../engine/pipeline/refineRoomEdges';
 import { alignFloorWallJoin } from '../engine/pipeline/alignFloorWallJoin';
 import { SURFACE_TINT, tuneSurfaceMasks, type EdgeTuning } from '../engine/pipeline/edgeTuning';
+import { applyManualMask, recordMaskStroke, type MaskStroke } from '../engine/pipeline/manualMask';
 import { loadOpenCVInWorker, warpSurfaceTextureOpenCV, type OpenCVApi } from '../engine/pipeline/stage4Perspective';
 import { extractGrayscaleLightingMapWorker, upsampleMaskInWorker } from '../engine/pipeline/stage5LightingBlend';
 import { closeRaster, readRaster, type RasterSource, type TransferableRaster } from '../engine/pipeline/rgbaUtil';
@@ -82,7 +83,9 @@ interface CachedRoomState {
   wallComponentsBinary: Uint8Array[];
   wallComponentsAlpha: Uint8Array[];
   protectedMask: Uint8Array;
-  tuningBase?: Pick<CachedRoomState, 'floorBinary' | 'wallBinary' | 'wallComponentsBinary' | 'protectedMask'>;
+  tuningBase?: Pick<CachedRoomState, 'floorBinary' | 'wallBinary' | 'wallComponentsBinary' | 'protectedMask' |
+    'floorAccepted' | 'wallAccepted'>;
+  manualMask?: Uint8Array;
   edgeSoftness?: number;
   showMaskHighlight: boolean;
   lastReport: PipelineReport;
@@ -119,6 +122,12 @@ type WorkerJob =
       type: 'refine-edges';
       jobId: number;
       settings: EdgeTuning;
+    }
+  | {
+      type: 'edit-mask';
+      jobId: number;
+      settings: EdgeTuning;
+      stroke: MaskStroke | null;
     }
   | {
       type: 'export-masks';
@@ -933,7 +942,8 @@ function renderFullResFrameInWorker(
       wallPlanes.forEach((plane, index) => renderSurface(plane,
         room.tuningBase?.wallComponentsBinary[index] ?? plane, 'wall', showWall, wallTile.settings));
     }
-    if (showFloor) renderSurface(room.floorBinary, room.tuningBase?.floorBinary ?? room.floorBinary,
+    const floorGeometry = room.tuningBase?.floorBinary;
+    if (showFloor) renderSurface(room.floorBinary, floorGeometry?.some(Boolean) ? floorGeometry : room.floorBinary,
       'floor', showFloor, floorTile.settings);
     return { frameBuffer: new Uint8ClampedArray(frame.data).buffer, stage4Ms, stage5Ms };
   } finally { frame.delete(); }
@@ -1470,7 +1480,7 @@ async function handleToggleHighlight(job: Extract<WorkerJob, { type: 'toggle-hig
   );
 }
 
-async function handleRefineEdges(job: Extract<WorkerJob, { type: 'refine-edges' }>) {
+async function handleRefineEdges(job: Extract<WorkerJob, { type: 'refine-edges' | 'edit-mask' }>) {
   if (!cachedRoom) return;
   const { cv } = await getRuntimeSingleton();
   const room = cachedRoom;
@@ -1479,24 +1489,39 @@ async function handleRefineEdges(job: Extract<WorkerJob, { type: 'refine-edges' 
     wallBinary: room.wallBinary,
     wallComponentsBinary: room.wallComponentsBinary,
     protectedMask: room.protectedMask,
+    floorAccepted: room.floorAccepted,
+    wallAccepted: room.wallAccepted,
   };
   const { maskW, maskH } = room;
-  const updated = tuneSurfaceMasks(cv, {
+  const automatic = tuneSurfaceMasks(cv, {
     floor: base.floorBinary, wall: base.wallBinary, protection: base.protectedMask,
   }, maskW, maskH, job.settings);
+  let manualMask = room.manualMask;
+  if (job.type === 'edit-mask') {
+    if (job.stroke) {
+      manualMask = manualMask?.slice() ?? new Uint8Array(maskW * maskH);
+      recordMaskStroke(manualMask, maskW, maskH, job.stroke);
+    } else manualMask = undefined;
+  }
+  const manual = manualMask ? applyManualMask(automatic, manualMask) : null;
+  const updated = manual ?? automatic;
   const planes = updated.wall === base.wallBinary ? base.wallComponentsBinary :
     distributeWallPixels(updated.wall, base.wallComponentsBinary, maskW, maskH, true);
-  const adjusted = {
-    ...room, tuningBase: base,
+  const adjusted: CachedRoomState = {
+    ...room, tuningBase: base, manualMask,
+    floorAccepted: (base.floorAccepted || Boolean(manual?.paintFloor)) && updated.floor.some(Boolean),
+    wallAccepted: (base.wallAccepted || Boolean(manual?.paintWall)) && updated.wall.some(Boolean),
     floorBinary: updated.floor, floorAlpha: updated.floorAlpha,
     wallBinary: updated.wall, wallAlpha: updated.wallAlpha,
     wallComponentsBinary: planes, wallComponentsAlpha: planes,
-    protectedMask: updated.protection, edgeSoftness: updated.softness,
+    protectedMask: updated.protection, edgeSoftness: automatic.softness,
   };
   const frame = renderFullResFrameInWorker(cv, adjusted, true, true, adjusted.showMaskHighlight);
   cachedRoom = adjusted;
-  emit('edges-refined', {
+  emit(job.type === 'edit-mask' ? 'mask-edited' : 'edges-refined', {
     jobId: job.jobId, width: adjusted.origW, height: adjusted.origH, buffer: frame.frameBuffer,
+    floorAccepted: adjusted.floorAccepted, wallAccepted: adjusted.wallAccepted,
+    hasManualMask: Boolean(manualMask),
   }, [frame.frameBuffer]);
 }
 
@@ -1550,7 +1575,7 @@ async function processQueue(): Promise<void> {
           await handleApplyTexture(nextJob);
         } else if (nextJob.type === 'toggle-highlight') {
           await handleToggleHighlight(nextJob);
-        } else if (nextJob.type === 'refine-edges') {
+        } else if (nextJob.type === 'refine-edges' || nextJob.type === 'edit-mask') {
           await handleRefineEdges(nextJob);
         } else if (nextJob.type === 'export-masks') {
           handleExportMasks(nextJob);

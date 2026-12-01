@@ -10,7 +10,10 @@ const server = readFileSync("server/cpanel/idea-accounts-api/visualize.php", "ut
 const platformAi = readFileSync("server/cpanel/idea-accounts-api/platform-ai.php", "utf8");
 
 test("one published studio route receives stable catalogue product IDs", () => {
-  assert.match(app, /path="\/ai-room-visualizer" element=\{<AiVisualizerStudio/);
+  assert.match(app, /path="\/ai-room-visualizer" element=\{<RoomVisualizerEntry/);
+  assert.doesNotMatch(app, /from ".\/pages\/AiVisualizerStudio"/);
+  assert.match(app, /'\/ai-room-visualizer\/' \+ search \+ hash/);
+  assert.match(app, /window\.location\.replace\(href\)/);
   assert.match(page, /searchParams\.get\("product"\)/);
   assert.match(cards, /encodeURIComponent\(product\.id\)/);
   assert.match(detail, /encodeURIComponent\(product\.id\)/);

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router";
-import { Search, Heart, FileText, Globe, Menu, X, Sun, Moon, User } from "lucide-react";
+import { Search, Heart, FileText, Globe, X, Sun, Moon, User, Layers3 } from "lucide-react";
 import { useI18n } from "../i18n/i18n";
 import { useTheme } from "../theme/theme";
 import { useStore } from "../store/store";
@@ -91,8 +91,14 @@ export function Header() {
   </>;
   return <>
     <header className={`idea-reference-header${isHome ? " idea-reference-header--home" : ""}${isOverlayRoute ? " idea-reference-header--overlay" : ""}${scrolled ? " is-scrolled" : ""}${open ? " is-menu-open" : ""}`}>
-      <div className="idea-reference-header-row" dir="ltr">
-        <Link className="idea-reference-logo" to="/" aria-label={text("IDEA — Home", "الرئيسية — IDEA", "IDEA — Accueil")}><IdeaLogo compact /></Link>
+      <div className="idea-reference-header-row" dir={locale === "ar" ? "rtl" : "ltr"}>
+        <div className="idea-brand-navigation">
+          <Link className="idea-reference-logo" to="/" aria-label={text("IDEA — Home", "الرئيسية — IDEA", "IDEA — Accueil")}><IdeaLogo compact /></Link>
+          <button className="idea-brand-menu-trigger" type="button"
+            aria-label={text("Open site navigation", "فتح قائمة الموقع", "Ouvrir la navigation")}
+            aria-haspopup="dialog" aria-expanded={open} aria-controls="idea-navigation-drawer"
+            onClick={() => setOpen(true)} />
+        </div>
         <div className="idea-reference-ticker">
           <div className="idea-catalogue-announcement" dir={locale === "ar" ? "rtl" : "ltr"}>
             <span aria-hidden="true">✦</span>
@@ -113,12 +119,14 @@ export function Header() {
           </div>
         </div>
         <div className="idea-reference-actions">{controls}</div>
-        <button className="idea-menu-btn" aria-label={text("Menu", "القائمة", "Menu")} aria-haspopup="dialog" aria-expanded={open} aria-controls="idea-navigation-drawer" onClick={() => setOpen(true)}><Menu size={21} /></button>
       </div>
     </header>
     <dialog ref={dialog} id="idea-navigation-drawer" className="idea-navigation-drawer" dir={locale === "ar" ? "rtl" : "ltr"} aria-label={text("Site menu", "قائمة الموقع", "Menu du site")} onClose={() => setOpen(false)} onCancel={() => setOpen(false)} onClick={event => { if (event.target === event.currentTarget) setOpen(false); }}>
       <div className="idea-navigation-content">
-        <div className="idea-navigation-top"><strong>{text("Menu", "القائمة", "Menu")}</strong><button onClick={() => setOpen(false)} aria-label={text("Close menu", "إغلاق القائمة", "Fermer le menu")}><X size={22} /></button></div>
+        <div className="idea-navigation-top"><button onClick={() => setOpen(false)} aria-label={text("Close menu", "إغلاق القائمة", "Fermer le menu")}><X size={22} /></button></div>
+        <a className="idea-navigation-visualizer" href="/ai-room-visualizer/">
+          <Layers3 size={19} aria-hidden="true" />{text("Room visualizer", "عارض الخامات", "Visualiseur de pièces")}
+        </a>
         <div className="idea-navigation-controls">{controls}</div>
         <form onSubmit={event => { event.preventDefault(); navigate(`/products?q=${encodeURIComponent(q)}`); setOpen(false); }}>
           <input aria-label={t("search.placeholder")} placeholder={t("search.placeholder")} value={q} onChange={event => setQ(event.target.value)} />
@@ -126,11 +134,10 @@ export function Header() {
         </form>
         <DiscoveryNavigation onNavigate={() => setOpen(false)} />
         <nav className="idea-navigation-tools">
-          <Link to="/register/customer" onClick={() => setOpen(false)}>{text("Customer account", "حساب اليوزر", "Compte client")}</Link>
+          <Link to="/register/customer" onClick={() => setOpen(false)}>{text("Customer account", "حساب العميل", "Compte client")}</Link>
           <Link to="/register/business" onClick={() => setOpen(false)}>{text("Business account", "حساب الشركات", "Compte entreprise")}</Link>
           <Link to="/admin/login" onClick={() => setOpen(false)}>{text("Admin access", "دخول الإدارة", "Accès admin")}</Link>
           <Link to="/room-designer/3d" onClick={() => setOpen(false)}>{text("3D Studio", "استوديو ثلاثي الأبعاد", "Studio 3D")}</Link>
-          <Link to="/ai-room-visualizer" onClick={() => setOpen(false)}>{t("nav.visualizer")}</Link>
           <Link to={account} onClick={() => setOpen(false)}>{session ? t("nav.account") : t("nav.signIn")}</Link>
         </nav>
       </div>

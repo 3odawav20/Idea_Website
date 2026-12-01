@@ -1,9 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { LicensesView } from './LicensesView';
+import { StudioIcon } from './StudioIcon';
+import { MaskBrushLayer } from './MaskBrushLayer';
+import { MaterialSphere } from './MaterialSphere';
+import productRoutes from './productRoutes.json';
+import type { MaskStroke } from './engine/pipeline/manualMask';
 import type { PipelineReport, SurfaceKind, TileInstallationSettings } from './engine/pipeline/types';
 import { DEFAULT_EDGE_TUNING, EDGE_LIMITS, SURFACE_TINT, type EdgeTuning } from './engine/pipeline/edgeTuning';
 import type { TransferableRaster } from './engine/pipeline/rgbaUtil';
 import './studio.css';
+import './studio-appearance.css';
 
 interface Product {
   id: string;
@@ -48,6 +54,9 @@ const JOB_TIMEOUT_MS = 65_000;
 const MAX_INFERENCE_DIM = 1024;
 const MAX_MOBILE_PHOTO_DIM = 2048;
 const IDEA_CATALOGUE_URL = 'https://idea-dh.com/products';
+const officialProducts = productRoutes as Record<string, { slug: string; code: string }>;
+const productPage = (id: string) => new URL('/product/' + encodeURIComponent(officialProducts[id].slug),
+  IDEA_CATALOGUE_URL).href;
 type RoomPhoto = HTMLImageElement | HTMLCanvasElement;
 const EDGE_CONTROLS: ReadonlyArray<{ key: keyof EdgeTuning; en: string; ar: string }> = [
   { key: 'floor', en: 'Floor coverage', ar: 'امتداد الأرضية' },
@@ -117,7 +126,7 @@ export default function App() {
     window.location.hash === '#licenses' ? 'licenses' : 'studio',
   );
   const [lang, setLang] = useState<'en' | 'ar'>(() =>
-    localStorage.getItem('idea.lang') === 'ar' ? 'ar' : 'en',
+    (localStorage.getItem('idea.lang') ?? localStorage.getItem('idea-language')) === 'ar' ? 'ar' : 'en',
   );
   const [dark, setDark] = useState(() => localStorage.getItem('idea.theme') !== 'light');
   const tr = (en: string, ar: string) => (lang === 'ar' ? ar : en);
@@ -127,6 +136,13 @@ export default function App() {
   const [selected, setSelected] = useState<SurfaceKind>('floor');
   const [showMask, setShowMask] = useState(true);
   const [edgeTuning, setEdgeTuning] = useState<EdgeTuning>(DEFAULT_EDGE_TUNING);
+  const [brush, setBrush] = useState<MaskStroke['mode'] | null>(null);
+  const [brushSize, setBrushSize] = useState(5);
+  const [hasManualMask, setHasManualMask] = useState(false);
+  const [rotation, setRotation] = useState(0);
+  const [pinPreview, setPinPreview] = useState(false);
+  const previewAnchor = useRef<HTMLDivElement>(null);
+  const pinnedCanvas = useRef<HTMLCanvasElement>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [stage, setStage] = useState('idle');
   const [progress, setProgress] = useState(0);
@@ -180,6 +196,17 @@ export default function App() {
     const ctx = canvas.getContext('2d')!;
     const rgba = new Uint8ClampedArray(buffer);
     ctx.putImageData(new ImageData(rgba, width, height), 0, 0);
+    paintPinnedPreview();
+  }
+
+  function paintPinnedPreview() {
+    const source = displayRef.current;
+    const target = pinnedCanvas.current;
+    if (!source?.width || !target) return;
+    const scale = Math.min(1, 340 / source.width, 220 / source.height);
+    target.width = Math.max(1, Math.round(source.width * scale));
+    target.height = Math.max(1, Math.round(source.height * scale));
+    target.getContext('2d')?.drawImage(source, 0, 0, target.width, target.height);
   }
 
   // FIX 1 & FIX 3: Single persistent Web Worker created once on mount; main thread only paints final ImageData
@@ -281,9 +308,15 @@ export default function App() {
         return;
       }
 
-      if (msg.type === 'highlight-updated') {
+      if (msg.type === 'highlight-updated' || msg.type === 'mask-edited') {
         if (msg.buffer instanceof ArrayBuffer) {
           paintTransferredFrame(msg.width, msg.height, msg.buffer);
+        }
+        if (msg.type === 'mask-edited') {
+          setHasManualMask(Boolean(msg.hasManualMask));
+          setDetSummary((summary) => summary ? {
+            ...summary, floorAccepted: Boolean(msg.floorAccepted), wallAccepted: Boolean(msg.wallAccepted),
+          } : summary);
         }
         const pending = pendingJobResolveRef.current.get(msg.jobId);
         if (pending) {
@@ -547,6 +580,8 @@ export default function App() {
       setSelected(pendingProduct && !allowsSurface(pendingProduct, 'floor') &&
         allowsSurface(pendingProduct, 'wall') ? 'wall' : 'floor');
       setShowMask(true);
+      setBrush(null);
+      setHasManualMask(false);
       edgeRequestRef.current = { id: 0, settings: DEFAULT_EDGE_TUNING };
       appliedEdgesRef.current = DEFAULT_EDGE_TUNING;
       setEdgeTuning(DEFAULT_EDGE_TUNING);
@@ -699,6 +734,18 @@ export default function App() {
       ? pendingProduct
       : currentMat.product || filtered[0] || available[0] || null;
 
+  useEffect(() => {
+    setPinPreview(false);
+    const preview = previewAnchor.current;
+    if (!room || !preview || !right) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      setPinPreview(entry.boundingClientRect.bottom < 160 && entry.intersectionRatio < .2);
+    }, { threshold: [0, .2] });
+    observer.observe(preview);
+    return () => observer.disconnect();
+  }, [room, right]);
+  useEffect(() => { if (pinPreview) paintPinnedPreview(); }, [pinPreview]);
+
   const stageLabel: Record<string, string> = {
     idle: tr('Ready for your room', 'جاهز لصورتك'),
     stage1: tr('Processing… Stage 1 · SegFormer-B0 + YOLO11n-seg (WASM)', 'جاري المعالجة… المرحلة ١'),
@@ -732,20 +779,35 @@ export default function App() {
       ? detSummary.floorRejectionReason
       : detSummary?.wallRejectionReason;
 
+  function navigatePanel(panel: 'surface' | 'material') {
+    const setVisible = panel === 'surface' ? setLeft : setRight;
+    setVisible(true);
+    requestAnimationFrame(() => {
+      const target = document.getElementById(`${panel}-panel`);
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'start', behavior:
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    });
+  }
+
+  async function editMask(stroke: MaskStroke | null) {
+    setComparison(0);
+    await runLockedWorkerJob(async (jobId) => ({
+      message: { type: 'edit-mask', jobId, stroke, settings: edgeTuning },
+      transfer: [],
+    }));
+  }
+
   return (
     <div className={`studio ${dark ? 'night' : 'day'}`} dir={lang === 'ar' ? 'rtl' : 'ltr'}>
-      <header className="topbar">
+      <header className="topbar idea-studio-commandbar">
         <div className="identity">
           <img className="brand" src={asset('/branding/idea-official-cream.png')} alt="IDEA" />
-          <img
-            className="wordmark"
-            src={asset('/branding/AI Visualizer Rounded Wordmark.png')}
-            alt={tr('AI Visualizer', 'عارض الخامات بالذكاء الاصطناعي')}
-          />
+          <strong className="studio-wordmark">{tr('Surface Visualizer', 'عارض الخامات')}</strong>
         </div>
         <nav aria-label={tr('Workspace toolbar', 'شريط الأدوات')}>
           <button
-            className="primary"
+            className="primary toolbar-upload"
             disabled={isProcessing}
             onClick={() => {
               setView('studio');
@@ -753,6 +815,7 @@ export default function App() {
               uploadRef.current?.click();
             }}
           >
+            <StudioIcon name="upload" />
             {isProcessing ? tr('Processing…', 'جاري المعالجة…') : tr('Upload room', 'تحميل غرفة')}
           </button>
           <input
@@ -771,52 +834,55 @@ export default function App() {
               }
             }}
           />
-          <button
-            disabled={isProcessing}
-            data-testid="quick-room-1"
-            onClick={() => void chooseRoom('/rooms/location test .png')}
-          >
-            {tr('Room 1', 'غرفة ١')}
-          </button>
-          <button
-            disabled={isProcessing}
-            data-testid="quick-room-2"
-            onClick={() => void chooseRoom('/rooms/catalogue-acacia-floor-room.jpg')}
-          >
-            {tr('Room 2', 'غرفة ٢')}
-          </button>
-          <button
-            disabled={isProcessing}
-            data-testid="quick-room-3"
-            onClick={() => void chooseRoom('/rooms/catalogue-acacia-grey-room.jpg')}
-          >
-            {tr('Room 3', 'غرفة ٣')}
-          </button>
-          <button
-            disabled={!room || view !== 'studio' || isProcessing}
-            onClick={() => setComparison((v) => (v === 100 ? 0 : 100))}
-          >
-            {tr('Original', 'الأصل')}
-          </button>
-          <button disabled={!room || view !== 'studio' || isProcessing} onClick={exportPng}>
-            {tr('Export PNG', 'تصدير PNG')}
-          </button>
-          <button
-            className={view === 'licenses' ? 'selected' : ''}
-            onClick={() => {
-              const next = view === 'licenses' ? 'studio' : 'licenses';
-              setView(next);
-              window.location.hash = next === 'licenses' ? 'licenses' : '';
-            }}
-          >
-            {tr('Licenses', 'التراخيص')}
+          <div className="toolbar-compare" role="group" aria-label={tr('Image view', 'طريقة عرض الصورة')}>
+            <button disabled={!room || view !== 'studio' || isProcessing} aria-pressed={comparison === 100}
+              onClick={() => setComparison((value) => value === 100 ? 0 : 100)}>
+              {tr('Original', 'الأصل')}
+            </button>
+            <button disabled={!room || view !== 'studio' || isProcessing} aria-pressed={comparison > 0 && comparison < 100}
+              onClick={() => setComparison((value) => value > 0 && value < 100 ? 0 : 50)}>
+              {tr('Compare', 'مقارنة')}
+            </button>
+          </div>
+          <button className="toolbar-icon" disabled={!room || view !== 'studio' || isProcessing} onClick={exportPng}>
+            <StudioIcon name="export" /> {tr('Export', 'تصدير')}
           </button>
           <button onClick={() => setLang(lang === 'en' ? 'ar' : 'en')}>
             {lang === 'en' ? 'العربية' : 'English'}
           </button>
-          <button onClick={() => setDark(!dark)} aria-pressed={dark} aria-label={tr('Toggle theme', 'تبديل المظهر')}>
-            {dark ? '☀' : '☾'}
+          <button className="theme-button" onClick={() => setDark(!dark)} aria-pressed={dark} aria-label={tr('Toggle theme', 'تبديل المظهر')}>
+            <StudioIcon name={dark ? 'sun' : 'moon'} />
           </button>
+          <details className="studio-menu" onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+          }} onKeyDown={(event) => {
+            if (event.key !== 'Escape') return;
+            event.currentTarget.open = false;
+            event.currentTarget.querySelector('summary')?.focus();
+          }}>
+            <summary aria-label={tr('Menu', 'القائمة')}><StudioIcon name="menu" /></summary>
+            <div className="studio-menu-panel">
+              <a href={IDEA_CATALOGUE_URL}>{tr('IDEA Catalogue', 'كتالوج IDEA')}</a>
+              {[
+                ['/rooms/location test .png', tr('Room 1', 'غرفة ١')],
+                ['/rooms/catalogue-acacia-floor-room.jpg', tr('Room 2', 'غرفة ٢')],
+                ['/rooms/catalogue-acacia-grey-room.jpg', tr('Room 3', 'غرفة ٣')],
+              ].map(([path, label], index) => (
+                <button type="button" key={path} disabled={isProcessing} data-testid={`quick-room-${index + 1}`}
+                  onClick={(event) => {
+                    event.currentTarget.closest('details')!.open = false;
+                    setView('studio');
+                    void chooseRoom(path);
+                  }}>{label}</button>
+              ))}
+              <button type="button" onClick={(event) => {
+                event.currentTarget.closest('details')!.open = false;
+                const next = view === 'licenses' ? 'studio' : 'licenses';
+                setView(next);
+                window.location.hash = next === 'licenses' ? 'licenses' : '';
+              }}>{tr('Licenses', 'التراخيص')}</button>
+            </div>
+          </details>
         </nav>
       </header>
 
@@ -843,8 +909,8 @@ export default function App() {
               {isProcessing ? `${tr('Processing…', 'جاري المعالجة…')} · ${stageLabel[stage] || stage}` : stageLabel[stage] || stage}
             </div>
             <div>
-              <button onClick={() => setLeft(!left)}>{tr('Surfaces', 'الأسطح')}</button>
-              <button onClick={() => setRight(!right)}>{tr('Materials', 'الخامات')}</button>
+              <button aria-controls="surface-panel" onClick={() => navigatePanel('surface')}>{tr('Surfaces', 'الأسطح')}</button>
+              <button aria-controls="material-panel" onClick={() => navigatePanel('material')}>{tr('Materials', 'الخامات')}</button>
               <button className="report-toggle" onClick={() => setReportOpen(!reportOpen)}>
                 {tr('Pipeline report', 'تقرير التحليل')}
               </button>
@@ -855,14 +921,16 @@ export default function App() {
             className={`workspace ${left ? '' : 'no-left'} ${right ? '' : 'no-right'}`}
           >
             {left && (
-              <aside className="surface-panel">
-                <h2>{tr('Automatic Surfaces', 'الأسطح التلقائية')}</h2>
+              <aside id="surface-panel" className="surface-panel" tabIndex={-1}>
+                <div className="studio-panel-heading"><StudioIcon name="layers" />
+                  <h2>{tr('Surfaces', 'الأسطح')}</h2></div>
                 <button
                   className="primary apply-action-btn"
                   disabled={isProcessing}
                   onClick={() => uploadRef.current?.click()}
                 >
-                  {isProcessing ? tr('Processing…', 'جاري المعالجة…') : tr('Upload Room Photo', 'تحميل صورة الغرفة')}
+                  <StudioIcon name="sparkle" />
+                  {isProcessing ? tr('Processing…', 'جاري المعالجة…') : tr('Automatic surfaces', 'تحديد الأسطح تلقائيًا')}
                 </button>
                 <div className="surface-tabs">
                   {(['floor', 'wall'] as SurfaceKind[]).map((key) => (
@@ -878,17 +946,29 @@ export default function App() {
                         setPendingProduct(surfaceMaterials.current[key].product || nextDefault);
                       }}
                     >
+                      <StudioIcon name={key === 'floor' ? 'floor' : 'layers'} />
                       {key === 'floor' ? tr('Floor', 'الأرضية') : tr('Walls', 'الحوائط')}
                     </button>
                   ))}
                 </div>
 
-                <p className="surface-hint">
-                  {tr(
-                    'Progressive Web Worker WASM pipeline: Wall renders first, then Floor, then Furniture & Rug protection.',
-                    'تتم المعالجة تدريجيًا في الخلفية: الحوائط أولاً ثم الأرضية ثم حماية الأثاث.',
-                  )}
-                </p>
+                {detSummary && !isProcessing && (
+                  <section className="surface-results" aria-label={tr('Detection results', 'نتائج التحديد')}>
+                    <h3>{tr('Surfaces detected', 'الأسطح المحددة')}</h3>
+                    {([
+                      [tr('Floor', 'الأرضية'), detSummary.floorAccepted],
+                      [tr('Walls', 'الحوائط'), detSummary.wallAccepted],
+                    ] as const).map(([label, accepted]) => (
+                      <div key={label}>
+                        <span>{label}</span>
+                        <span className={accepted ? 'result-accepted' : ''}>
+                          {accepted && <StudioIcon name="check" />}
+                          {accepted ? tr('Detected', 'تم التحديد') : tr('Review', 'تحتاج مراجعة')}
+                        </span>
+                      </div>
+                    ))}
+                  </section>
+                )}
 
                 {isProcessing && (
                   <div className="analysis-state" role="status" data-testid="processing-indicator">
@@ -971,8 +1051,12 @@ export default function App() {
                 }
               }}
             >
-              <div className="room-area">
-                <div className="image-wrap" style={{ width: `${zoom}%` }}>
+              <div className="room-area" ref={previewAnchor}>
+                <div className="image-wrap" data-has-photo={Boolean(room)} data-editing={Boolean(brush)}
+                  style={room ? {
+                    '--room-zoom': zoom / 100,
+                    '--room-aspect': roomDimensions(room)[0] / Math.max(1, roomDimensions(room)[1]),
+                  } as React.CSSProperties : { width: '100%' }}>
                   <canvas
                     ref={displayRef}
                     width={960}
@@ -993,13 +1077,17 @@ export default function App() {
                   {room && comparison > 0 && comparison < 100 && (
                     <div className="compare-line" style={{ left: `${comparison}%` }} />
                   )}
+                  {room && detSummary && brush && (
+                    <MaskBrushLayer mode={brush} surface={selected} size={brushSize} disabled={isProcessing}
+                      onStroke={(stroke) => void editMask(stroke)} />
+                  )}
                   {!room && (
-                    <div className="welcome welcome-compact">
-                      <h1>{tr('Automatic Room Tile & Marble Visualizer', 'عارض البلاط والرخام التلقائي للغرف')}</h1>
+                    <div className="welcome welcome-compact idea-studio-intro">
+                      <h1>{tr('Surface Studio', 'استوديو الخامات')}</h1>
                       <p>
                         {tr(
-                          'Upload a room photo (or choose a test room below), then select any tile or marble product on the right. 100% client-side CPU WASM.',
-                          'ارفع صورة غرفتك أو اختر غرفة اختبار بالأسفل، ثم اختر أي بلاط أو رخام من القائمة اليمنى.',
+                          'Upload a room photo or use a sample, then choose a material from the catalogue below.',
+                          'ارفع صورة غرفتك أو جرّب صورة من الأمثلة، وبعدها اختار الخامة من الكتالوج تحت الصورة.',
                         )}
                       </p>
                       <button
@@ -1043,7 +1131,7 @@ export default function App() {
 
               {room && (
                 <div className="view-controls">
-                  <label>
+                  <label className="compare-slider">
                     {tr('Before / after', 'قبل / بعد')}
                     <input
                       type="range"
@@ -1054,7 +1142,9 @@ export default function App() {
                       onChange={(e) => setComparison(+e.target.value)}
                     />
                   </label>
-                  <label>
+                  <button className="zoom-step" aria-label={tr('Zoom out', 'تصغير')}
+                    onClick={() => setZoom((value) => Math.max(40, value - 10))}>−</button>
+                  <label className="zoom-slider">
                     {tr('Zoom', 'التكبير')}
                     <input
                       type="range"
@@ -1064,10 +1154,28 @@ export default function App() {
                       onChange={(e) => setZoom(+e.target.value)}
                     />
                   </label>
-                  <button onClick={() => setZoom(100)}>{tr('Fit', 'ملاءمة')}</button>
+                  <button className="zoom-step" aria-label={tr('Zoom in', 'تكبير')}
+                    onClick={() => setZoom((value) => Math.min(200, value + 10))}>+</button>
+                  <button className="zoom-fit" aria-label={tr('Fit', 'ملاءمة')} onClick={() => setZoom(100)}>
+                    <StudioIcon name="fit" />
+                  </button>
                   <span>
                     {roomDimensions(room).join(' × ')} px
                   </span>
+                </div>
+              )}
+
+              {room && detSummary && (
+                <div className="mask-edit-tools" role="group" aria-label={tr('Edit surface mask', 'تعديل تحديد السطح')}>
+                  <button type="button" data-testid="mask-paint" aria-pressed={brush === 'paint'} disabled={isProcessing}
+                    onClick={() => { setBrush(brush === 'paint' ? null : 'paint'); setComparison(0); }}><StudioIcon name="brush" /> {tr('Paint', 'قلم')}</button>
+                  <button type="button" data-testid="mask-erase" aria-pressed={brush === 'erase'} disabled={isProcessing}
+                    onClick={() => { setBrush(brush === 'erase' ? null : 'erase'); setComparison(0); }}><StudioIcon name="eraser" /> {tr('Eraser', 'أستيكة')}</button>
+                  {brush && <label>{tr('Size', 'الحجم')}
+                    <input type="range" min={1} max={16} value={brushSize} onChange={(event) => setBrushSize(+event.target.value)}
+                      aria-label={tr('Brush size', 'حجم الأداة')} data-testid="mask-brush-size" /></label>}
+                  {hasManualMask && <button type="button" data-testid="mask-reset" disabled={isProcessing}
+                    onClick={() => void editMask(null)}>{tr('Reset strokes', 'مسح التعديلات')}</button>}
                 </div>
               )}
 
@@ -1090,12 +1198,30 @@ export default function App() {
             </section>
 
             {right && (
-              <aside className="material-panel">
-                <h2>
+              <aside id="material-panel" className="material-panel idea-studio-library" tabIndex={-1}>
+                <div className="studio-panel-heading"><StudioIcon name="layers" /><h2>
                   <a className="official-catalogue" href={IDEA_CATALOGUE_URL} target="_blank" rel="noopener noreferrer">
                     {tr('IDEA Catalogue', 'كتالوج IDEA')} <span aria-hidden="true">↗</span>
                   </a>
-                </h2>
+                </h2></div>
+                {applyCandidate && officialProducts[applyCandidate.id] && (
+                  <section className="selected-material" data-testid="selected-material">
+                    <MaterialSphere key={applyCandidate.id} src={imageAsset(applyCandidate.tiles[0])}
+                      alt={applyCandidate.name} rotation={rotation} className="selected-material-sphere" loading="eager" />
+                    <div>
+                      <h3>{applyCandidate.name}</h3>
+                      <p>{applyCandidate.brand} · {applyCandidate.size} {tr('cm', 'سم')} · {applyCandidate.texture}</p>
+                      <code>{officialProducts[applyCandidate.id].code}</code>
+                      <label>{tr('Rotate material', 'لفّ الخامة')}
+                        <input type="range" min={-180} max={180} value={rotation} onChange={(event) => setRotation(+event.target.value)}
+                          aria-label={tr('Rotate material', 'لفّ الخامة')} />
+                      </label>
+                      <a href={productPage(applyCandidate.id)} target="_blank" rel="noopener noreferrer">
+                        {tr('View product on IDEA', 'صفحة المنتج على IDEA')} ↗
+                      </a>
+                    </div>
+                  </section>
+                )}
 
                 <button
                   className="primary apply-action-btn"
@@ -1167,6 +1293,10 @@ export default function App() {
                       <span>
                         {p.size} {tr('cm', 'سم')} · {p.texture}
                       </span>
+                      {officialProducts[p.id] && <span className="product-reference">
+                        <img src={asset('/branding/idea-official-cream.png')} alt="IDEA" />
+                        <bdi>{officialProducts[p.id].code}</bdi>
+                      </span>}
                     </button>
                   ))}
                 </div>
@@ -1228,6 +1358,14 @@ export default function App() {
               </aside>
             )}
           </main>
+          {pinPreview && room && (
+            <button type="button" className="pinned-room" data-testid="pinned-room"
+              onClick={() => previewAnchor.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })}
+              aria-label={tr('Back to your room', 'ارجع لصورة غرفتك')}>
+              <canvas ref={pinnedCanvas} aria-hidden="true" />
+              <span>{tr('Your room', 'صورتك')}</span>
+            </button>
+          )}
         </>
       )}
     </div>

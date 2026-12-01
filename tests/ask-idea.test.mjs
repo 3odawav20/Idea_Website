@@ -12,9 +12,8 @@ const publisher = load("scripts/cpanel-publish-frontend.py");
 const php = load("server/cpanel/api/ask-idea.php");
 const catalogue = JSON.parse(load("src/app/data/artceramic.json"));
 
-test("ask IDEA is mounted in site layout and uses existing approved IDEA logo", () => {
-  assert.match(layout, /import \{ AskIdea \} from "\.\/AskIdea"/);
-  assert.match(layout, /<AskIdea \/>/);
+test("legacy Ask IDEA stays out of the storefront layout", () => {
+  assert.doesNotMatch(layout, /<AskIdea\b/);
   assert.match(app, /<IdeaLogo compact \/>/);
   assert.match(app, /aria-label="Ask IDEA"/);
   assert.match(css, /prefers-reduced-motion:reduce/);
