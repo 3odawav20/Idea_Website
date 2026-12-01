@@ -2,7 +2,7 @@
 """Publish a tested frontend on cPanel; never replace APIs, MySQL or routing config.
 Called with deploy.lock held by cpanel-safe-release.sh. Python 3.6 compatible.
 """
-import os, sys, re, hashlib, shutil, tempfile, json, subprocess
+import os, sys, re, hashlib, shutil, tempfile, json, subprocess, time
 from pathlib import Path
 os.umask(0o077)
 ROOT=Path("/home/lsenet5/idea_release_staging")
@@ -15,9 +15,18 @@ def fetch(path):
     return subprocess.check_output(["curl","--fail","--silent","--show-error","--max-time","25","-A",UA,"-H","Cache-Control: no-cache","https://idea-dh.com"+path])
 def health():
     a=json.loads(fetch("/api/accounts.php?action=health"))
-    v=json.loads(fetch("/api/visualize.php?action=health"))
-    if not (a.get("ok") and a.get("backend")=="php-mysql" and v.get("ok") and v.get("auth")=="IDEASESSID" and v.get("provider",{}).get("configured") and v.get("provider",{}).get("runtime_ready")):
-        raise RuntimeError("Live PHP/MySQL/visualizer health gate failed")
+    if not (a.get("ok") is True and a.get("backend")=="php-mysql"):
+        raise RuntimeError("Live PHP/MySQL accounts health gate failed")
+    # A deliberate AI standby is not a broken backend. Accept only the explicit
+    # documented HTTP 503 JSON contract; never accept an arbitrary error or 500.
+    raw=subprocess.check_output(["curl","--silent","--show-error","--max-time","25","-A",UA,"-H","Cache-Control: no-cache","--write-out","\\n%{http_code}","https://idea-dh.com/api/visualize.php?action=health"])
+    body,status=raw.rsplit(b"\n",1)
+    v=json.loads(body)
+    if status==b"503" and v.get("ok") is False and v.get("standby") is True and v.get("code")=="AI_BACKEND_STANDBY":
+        return "standby"
+    if status==b"200" and v.get("ok") is True and v.get("auth")=="IDEASESSID" and v.get("provider",{}).get("configured") and v.get("provider",{}).get("runtime_ready"):
+        return "active"
+    raise RuntimeError("Live visualizer health gate failed")
 def protected():
     paths=[LIVE/".htaccess"]+list((LIVE/"api").rglob("*"))+list((LIVE/"data").rglob("*"))
     return {str(p.relative_to(LIVE)):digest(p) for p in paths if p.is_file() and not p.is_symlink()}
@@ -56,7 +65,7 @@ def main():
     if len(entries)!=2 or not any(e.endswith(b".js") for e in entries) or not any(e.endswith(b".css") for e in entries):raise RuntimeError("Unexpected Vite entrypoints")
     for e in entries:
         if not (stage/e.decode("ascii").lstrip("/")).is_file():raise RuntimeError("Missing Vite entrypoint")
-    before=protected();health()
+    before=protected();health_before=health()
     backup=Path(tempfile.mkdtemp(prefix="auto_live_backup_"+sha[:12]+"_",dir=str(ROOT)))
     changed=[];skipped=[]
     for src in sorted(stage.rglob("*")):
@@ -100,13 +109,20 @@ def main():
             atomic_copy(src,dst,mode);installed.append(rel)
         for m in manifest:
             if digest(LIVE/m["path"])!=m["new"]:raise RuntimeError("Published digest mismatch")
+        # Reverse proxies may briefly serve the previous HTML after atomic
+        # replacement. Require the new entrypoints on every public route;
+        # use a fresh verification URL and bounded retries, never skip a route.
         for route in ("/","/ai-room-visualizer","/products","/product/aqua-39","/login","/business","/account","/admin","/room-designer/3d"):
-            data=fetch(route+"?idea_release="+sha[:12])
-            if not all(e in data for e in entries):raise RuntimeError("Live route mismatch "+route)
+            for delay in (0,1,2,4,8,16):
+                if delay:time.sleep(delay)
+                probe=route+"?idea_release="+sha[:12]+"&idea_probe="+os.urandom(8).hex()
+                data=fetch(probe)
+                if all(e in data for e in entries):break
+            else:raise RuntimeError("Live route mismatch "+route)
         for e in entries:
             if hashlib.sha256(fetch(e.decode("ascii"))).hexdigest()!=digest(stage/e.decode("ascii").lstrip("/")):raise RuntimeError("Served bundle mismatch")
         if protected()!=before:raise RuntimeError("Protected PHP/config/data changed")
-        health()
+        if health()!=health_before:raise RuntimeError("Visualizer state changed during publication")
         atomic_state(ROOT/"last-published-sha",sha+"\n")
         atomic_state(ROOT/"last-published-index-sha256",digest(old_index)+"\n")
         print("LIVE_RELEASE_VERIFIED=1",flush=True)

@@ -991,7 +991,7 @@ function ProductsShowroomCatalogue() {
   }
 
   return (
-    <Section style={{ paddingTop: 0, background: "var(--idea-bg)" }}>
+    <Section style={{ paddingTop: 0, background: "transparent" }}>
       <div className="idea-products-showroom-section">
         <div className="idea-products-showroom-bg" aria-hidden="true">
           <img src="/assets/aistudio/image_40847349.png" alt="" loading="eager" />

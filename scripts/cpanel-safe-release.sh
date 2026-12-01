@@ -35,7 +35,7 @@ fi
 command -v node >/dev/null 2>&1 || fail "Node.js is unavailable."
 NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
 [[ "$NODE_MAJOR" == "22" ]] || fail "Node.js 22 is required; found $(node --version)."
-for bin in corepack python3 curl git flock sed tail cut; do
+for bin in corepack python3 curl git flock sed tail cut timeout; do
   command -v "$bin" >/dev/null 2>&1 || fail "$bin is unavailable."
 done
 export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
@@ -43,9 +43,9 @@ export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 printf 'IDEA_SOURCE_SHA=%s\n' "$SHA"
 STAGE_LOG="$(mktemp "$STAGE_ROOT/cpanel-stage-$SHORT_SHA-XXXXXX")"
 
-if ! /bin/bash "$REPO/scripts/cpanel-stage-release.sh" >"$STAGE_LOG" 2>&1; then
+if ! timeout --signal=TERM --kill-after=60s 30m /bin/bash "$REPO/scripts/cpanel-stage-release.sh" >"$STAGE_LOG" 2>&1; then
   cat "$STAGE_LOG" >&2
-  fail "Frontend staging, tests, or build failed. The live site was not changed."
+  fail "Frontend staging, tests, build or 30-minute timeout failed. The live site was not changed."
 fi
 cat "$STAGE_LOG"
 

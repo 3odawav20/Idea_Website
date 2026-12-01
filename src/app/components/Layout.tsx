@@ -12,7 +12,7 @@ import { CookieNotice } from "./CookieNotice";
 export function Layout() {
   const { pathname } = useLocation();
   const { mode } = useTheme();
-  const shaderEnabled = pathname === "/" || pathname === "/products" || pathname.startsWith("/products/") || pathname.startsWith("/collections") || pathname === "/contact";
+  const shaderEnabled = mode === "dark" && (pathname === "/" || pathname === "/products" || pathname.startsWith("/products/") || pathname.startsWith("/collections") || pathname === "/contact");
   const navigationType = useNavigationType();
   const reduce = useReducedMotion();
   const { scrollYProgress } = useScroll();
