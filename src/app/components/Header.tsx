@@ -17,6 +17,8 @@ export function Header() {
   const { session } = useBackend();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const accountPopup = useRef<HTMLDivElement>(null);
   const [scrolled, setScrolled] = useState(false);
   const [announcement, setAnnouncement] = useState<MarketplaceAnnouncement | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -56,20 +58,41 @@ export function Header() {
   }, [open]);
   // Navigation via browser history also closes the menu, including on iOS Safari.
   useEffect(() => { setOpen(false); }, [pathname]);
+  useEffect(() => { setAccountOpen(false); }, [pathname]);
+  useEffect(() => {
+    if (!accountOpen) return;
+    const onPointer = (event: PointerEvent) => {
+      if (!accountPopup.current?.contains(event.target as Node)) setAccountOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setAccountOpen(false);
+        accountPopup.current?.querySelector("button")?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [accountOpen]);
   const account = session ? session.role === "business" ? "/business" : session.role === "admin" ? "/admin" : "/account" : "/login";
-  const controls = <>
+  const controls = (insideMenu = false) => <>
     <span className="idea-header-languages"><Globe size={15} aria-hidden="true" />
       {(["en", "ar", "fr"] as const).map(code => <button key={code} aria-label={{en:"English",ar:"العربية",fr:"Français"}[code]} aria-pressed={locale === code} onClick={() => setLocale(code)}>{code.toUpperCase()}</button>)}
     </span>
     <button onClick={toggle} aria-label={text("Toggle theme", "تغيير المظهر", "Changer le thème")} title={text("Toggle theme", "تغيير المظهر", "Changer le thème")}>{mode === "dark" ? <Sun size={21} /> : <Moon size={21} />}</button>
     <Link className="idea-header-favorites" to="/favorites" aria-label={t("fav.title")} onClick={() => setOpen(false)}><Heart size={20} />{favorites.length > 0 && <small>{favorites.length}</small>}</Link>
     <Link to="/request-quote/new" aria-label={t("quote.title")} onClick={() => setOpen(false)}><FileText size={19} />{quote.length > 0 && <small>{quote.length}</small>}</Link>
-    <Link
-      to={account}
+    {!insideMenu && <div className="idea-account-navigation" ref={accountPopup}>
+    <button
+      type="button"
       className={session ? "idea-header-account is-signed-in" : "idea-header-account"}
-      aria-label={session ? `${t("nav.account")} — ${session.name}` : t("nav.signIn")}
-      title={session ? `${session.name}${session.email ? ` (${session.email})` : ""}` : t("nav.signIn")}
-      onClick={() => setOpen(false)}
+      aria-label={session ? t("nav.account") + " — " + session.name : text("Account options", "خيارات الحساب", "Options du compte")}
+      aria-controls="idea-header-account-dropdown"
+      aria-expanded={accountOpen}
+      onClick={() => { setOpen(false); setAccountOpen(value => !value); }}
     >
       {session ? (
         session.photoURL ? (
@@ -87,17 +110,25 @@ export function Header() {
       ) : (
         <User size={20} />
       )}
-    </Link>
+    </button>
+    {accountOpen && <div id="idea-header-account-dropdown" className="idea-header-account-dropdown">
+      {session ? <Link to={account} onClick={() => setAccountOpen(false)}>{t("nav.account")}</Link> : <>
+        <Link to="/login">{t("nav.signIn")}</Link>
+        <Link to="/register/customer">{text("Create customer account", "إنشاء حساب عميل", "Créer un compte client")}</Link>
+        <Link to="/business/login">{text("Company sign in", "دخول الشركات", "Connexion entreprise")}</Link>
+        <Link to="/admin/login">{text("Admin sign in", "دخول الإدارة", "Connexion administrateur")}</Link>
+      </>}
+    </div>}
+    </div>}
   </>;
   return <>
     <header className={`idea-reference-header${isHome ? " idea-reference-header--home" : ""}${isOverlayRoute ? " idea-reference-header--overlay" : ""}${scrolled ? " is-scrolled" : ""}${open ? " is-menu-open" : ""}`}>
       <div className="idea-reference-header-row" dir={locale === "ar" ? "rtl" : "ltr"}>
         <div className="idea-brand-navigation">
-          <Link className="idea-reference-logo" to="/" aria-label={text("IDEA — Home", "الرئيسية — IDEA", "IDEA — Accueil")}><IdeaLogo compact /></Link>
-          <button className="idea-brand-menu-trigger" type="button"
+          <button className="idea-reference-logo idea-brand-menu-trigger" type="button"
             aria-label={text("Open site navigation", "فتح قائمة الموقع", "Ouvrir la navigation")}
             aria-haspopup="dialog" aria-expanded={open} aria-controls="idea-navigation-drawer"
-            onClick={() => setOpen(true)} />
+            onClick={() => { setAccountOpen(false); setOpen(true); }}><IdeaLogo compact /></button>
         </div>
         <div className="idea-reference-ticker">
           <div className="idea-catalogue-announcement" dir={locale === "ar" ? "rtl" : "ltr"}>
@@ -118,7 +149,7 @@ export function Header() {
             )}
           </div>
         </div>
-        <div className="idea-reference-actions">{controls}</div>
+        <div className="idea-reference-actions">{controls()}</div>
       </div>
     </header>
     <dialog ref={dialog} id="idea-navigation-drawer" className="idea-navigation-drawer" dir={locale === "ar" ? "rtl" : "ltr"} aria-label={text("Site menu", "قائمة الموقع", "Menu du site")} onClose={() => setOpen(false)} onCancel={() => setOpen(false)} onClick={event => { if (event.target === event.currentTarget) setOpen(false); }}>
@@ -127,13 +158,14 @@ export function Header() {
         <a className="idea-navigation-visualizer" href="/ai-room-visualizer/">
           <Layers3 size={19} aria-hidden="true" />{text("Room visualizer", "عارض الخامات", "Visualiseur de pièces")}
         </a>
-        <div className="idea-navigation-controls">{controls}</div>
+        <div className="idea-navigation-controls">{controls(true)}</div>
         <form onSubmit={event => { event.preventDefault(); navigate(`/products?q=${encodeURIComponent(q)}`); setOpen(false); }}>
           <input aria-label={t("search.placeholder")} placeholder={t("search.placeholder")} value={q} onChange={event => setQ(event.target.value)} />
           <button type="submit" aria-label={text("Search", "بحث", "Rechercher")}><Search size={20} /></button>
         </form>
         <DiscoveryNavigation onNavigate={() => setOpen(false)} />
         <nav className="idea-navigation-tools">
+          <Link to="/" onClick={() => setOpen(false)}>{text("Home", "الرئيسية", "Accueil")}</Link>
           <Link to="/register/customer" onClick={() => setOpen(false)}>{text("Customer account", "حساب العميل", "Compte client")}</Link>
           <Link to="/register/business" onClick={() => setOpen(false)}>{text("Business account", "حساب الشركات", "Compte entreprise")}</Link>
           <Link to="/admin/login" onClick={() => setOpen(false)}>{text("Admin access", "دخول الإدارة", "Accès admin")}</Link>

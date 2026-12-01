@@ -1,16 +1,16 @@
+import { NavigationMenu, NavigationMenuList, NavigationMenuItem, NavigationMenuTrigger, NavigationMenuContent } from "@/components/ui/navigation-menu";
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router";
-import { ChevronDown } from "lucide-react";
 import { useI18n } from "../i18n/i18n";
 import { DESTINATIONS } from "../data/discovery";
 import "./DiscoveryNavigation.css";
 export function DiscoveryNavigation({ onNavigate }: { onNavigate?: () => void }) {
   const { locale } = useI18n();
   const text = (en:string, ar:string, fr:string) => ({en,ar,fr})[locale];
-  const [open,setOpen] = useState<string | null>(null);
+  const [open,setOpen] = useState("");
   const location = useLocation();
-  useEffect(() => { setOpen(null); }, [location.key]);
-  const close = () => {setOpen(null); onNavigate?.();};
+  useEffect(() => { setOpen(""); }, [location.key]);
+  const close = () => {setOpen(""); onNavigate?.();};
   const items = [
     {id:"brand",label:text("IDEA", "عن IDEA", "IDEA"),to:"/about"},
     {id:"ceramics",label:text("Ceramic tiles", "السيراميك", "Céramique"),to:"/collections/ceramics"},
@@ -25,17 +25,17 @@ export function DiscoveryNavigation({ onNavigate }: { onNavigate?: () => void })
     ["/projects",text("Projects","المشروعات","Projets")], ["/journal",text("News & guides","الأخبار والأدلة","Actualités & guides")],
     ["/contact",text("Contact","التواصل","Contact")], ["/products",text("Marketplace","الماركت","Catalogue")],
   ];
-  return <nav className="idea-discovery-nav" aria-label={text("Explore IDEA", "استكشف IDEA", "Explorer IDEA")} onKeyDown={e => {if(e.key === "Escape") {setOpen(null); (e.target as HTMLElement).closest(".idea-discovery-nav-item")?.querySelector("button")?.focus();}}}>
-    <div className="idea-discovery-nav-main">{items.map(item => <div key={item.id} className="idea-discovery-nav-item" onBlur={e => {if(!e.currentTarget.contains(e.relatedTarget)) setOpen(current => current === item.id ? null : current);}}>
-      <button aria-expanded={open === item.id} aria-controls={`nav-${item.id}`} onClick={() => setOpen(open === item.id ? null : item.id)}>{item.label}<ChevronDown size={13}/></button>
-      {open === item.id && <div className="idea-discovery-menu" id={`nav-${item.id}`}>
+  return <NavigationMenu className="idea-discovery-nav" aria-label={text("Explore IDEA", "استكشف IDEA", "Explorer IDEA")} viewport={false} orientation="vertical" dir={locale === "ar" ? "rtl" : "ltr"} value={open} onValueChange={setOpen}>
+    <NavigationMenuList className="idea-discovery-nav-main">{items.map(item => <NavigationMenuItem key={item.id} value={item.id} className="idea-discovery-nav-item">
+      <NavigationMenuTrigger onPointerMove={event => event.preventDefault()}>{item.label}</NavigationMenuTrigger>
+      <NavigationMenuContent className="idea-discovery-menu">
         <div><h3>{item.label}</h3><Link to={item.to} onClick={close}>{text("View collection", "تصفح القسم", "Voir la collection")}</Link>
           {item.id === "brand" ? <>{[["/about",text("Our approach","فكرتنا","Notre approche")],["/how-it-works",text("How it works","طريقة الاستخدام","Fonctionnement")],["/subscriptions",text("Memberships","العضويات","Abonnements")],["/register/business",text("For professionals","للمحترفين والشركات","Professionnels")]].map(([to,label]) => <Link key={to} to={to} onClick={close}>{label}</Link>)}</> : item.id === "bath" ? <>{[["sanitary-ware",text("Basins & sanitary ware","الأحواض والأدوات الصحية","Vasques & sanitaires")],["bathtubs",text("Bathtubs","البانيوهات","Baignoires")],["faucets",text("Faucets","الخلاطات","Robinetterie")],["shower-units",text("Showers","الدش","Douches")],["bathroom-units",text("Bathroom furniture","وحدات الحمام","Meubles de bain")]].map(([slug,label]) => <Link key={slug} to={`/collections/${slug}`} onClick={close}>{label}</Link>)}</> : <><Link to={`/products?category=${item.id === "porcelain" ? "porcelain" : "ceramics"}&application=Floor`} onClick={close}>{text("Floor tiles","بلاط الأرضيات","Sols")}</Link><Link to={`/products?category=${item.id === "porcelain" ? "porcelain" : "ceramics"}&application=Wall`} onClick={close}>{text("Wall tiles","بلاط الحوائط","Murs")}</Link></>}
         </div>
         <div><h3>{text("Destination of use","المساحة والاستخدام","Destination")}</h3>{DESTINATIONS.map(d => <Link key={d.id} to={`/inspiration/${d.id}`} onClick={close}>{d.label[locale]}</Link>)}</div>
         <div><h3>{text("Explore & plan","استكشف وخطط","Explorer & concevoir")}</h3><Link to="/products?format=large" onClick={close}>{text("Large formats","مقاسات كبيرة","Grands formats")}</Link><Link to="/products?format=outdoor20" onClick={close}>{text("20 mm outdoor","خارجي 20 مم","Extérieur 20 mm")}</Link><Link to="/room-designer/3d" onClick={close}>{text("Offline 3D Studio","استوديو ثلاثي الأبعاد","Studio 3D hors ligne")}</Link><Link to="/downloads" onClick={close}>{text("Catalogue & downloads","الكتالوج والتنزيلات","Catalogue & téléchargements")}</Link><Link to="/glossary" onClick={close}>{text("Tile glossary","دليل المصطلحات","Glossaire")}</Link></div>
-      </div>}
-    </div>)}</div>
+      </NavigationMenuContent>
+    </NavigationMenuItem>)}</NavigationMenuList>
     <div className="idea-discovery-nav-utility">{resources.map(([to,label]) => <Link key={to} to={to} onClick={close}>{label}</Link>)}</div>
-  </nav>;
+  </NavigationMenu>;
 }

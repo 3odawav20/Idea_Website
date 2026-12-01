@@ -21,7 +21,8 @@ test("All the original top and bottom navigation links remain accessible",()=>{
     "/collections/sanitary-ware","/showrooms","/downloads","/projects","/journal","/contact","/products"
   ])assert.ok(discovery.includes(link), "Missing menu link "+link);
   assert.match(discovery,/onNavigate/);
-  assert.match(discovery,/aria-expanded=\{open === item\.id\}/);
+  assert.match(discovery,/<NavigationMenuTrigger/);
+  assert.match(discovery,/onValueChange=\{setOpen\}/);
   assert.match(header,/aria-controls="idea-navigation-drawer"/);
 });
 test("Header remains translucent and animates to legible glass on scroll",()=>{

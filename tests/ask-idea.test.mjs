@@ -12,8 +12,9 @@ const publisher = load("scripts/cpanel-publish-frontend.py");
 const php = load("server/cpanel/api/ask-idea.php");
 const catalogue = JSON.parse(load("src/app/data/artceramic.json"));
 
-test("legacy Ask IDEA stays out of the storefront layout", () => {
-  assert.doesNotMatch(layout, /<AskIdea\b/);
+test("IDEA catalogue helper is mounted and supports pointer dragging", () => {
+  assert.match(layout, /<AskIdea\b/);
+  assert.match(app, /setPointerCapture/);
   assert.match(app, /<IdeaLogo compact \/>/);
   assert.match(app, /aria-label="Ask IDEA"/);
   assert.match(css, /prefers-reduced-motion:reduce/);
@@ -23,9 +24,9 @@ test("ask IDEA uses canonical product source, safe links and honest offline mode
   assert.ok(catalogue.length >= 400);
   assert.match(app, /artceramic\.json/);
   assert.match(app, /encodeURIComponent\(product\.slug\)/);
-  assert.match(app, /AI unavailable/);
+  assert.match(app, /No matching material/);
   assert.match(app, /aria-expanded=\{open\}/);
-  assert.match(app, /credentials: "same-origin"/);
+  assert.doesNotMatch(app, /fetch\(/);
   assert.doesNotMatch(app, /RUNPOD_API_KEY|sk-[A-Za-z0-9]{25}/);
 });
 

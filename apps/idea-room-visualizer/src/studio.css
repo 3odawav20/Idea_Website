@@ -131,3 +131,27 @@
   .edge-tuning-control input[type="range"] { min-height: 42px; }
   .edge-tuning-heading button { min-height: 40px; }
 }
+
+
+/* The embedded storefront occupies the full row below the room workspace. */
+.studio .workspace:has(.official-catalogue-panel) {
+  height: auto;
+  grid-template-columns: minmax(175px, 205px) minmax(0, 1fr);
+}
+.studio .workspace.no-left:has(.official-catalogue-panel) { grid-template-columns: minmax(0, 1fr); }
+.studio .workspace:has(.official-catalogue-panel) > .viewport { min-height: min(73vh, 710px); }
+.studio .workspace:has(.official-catalogue-panel) > .viewport .room-area { max-height: min(73vh, 710px); }
+.studio .official-catalogue-panel {
+  grid-column: 1 / -1;
+  width: 100%;
+  border-inline: 0;
+  border-top: 1px solid var(--border);
+  overflow: visible;
+}
+.official-catalogue-frame { display: block; border: 0; width: 100%; background: var(--bg); }
+@media (max-width: 760px) {
+  .studio .workspace:has(.official-catalogue-panel) > .viewport { min-height: 0; }
+  .studio .workspace:has(.official-catalogue-panel) > .viewport .room-area { max-height: min(62vh, 580px); }
+  .studio .official-catalogue-panel { padding-inline: 0; }
+  .studio .official-catalogue-panel > :not(iframe) { margin-inline: 12px; }
+}

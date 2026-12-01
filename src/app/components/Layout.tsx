@@ -6,6 +6,7 @@ import { Outlet, useLocation, useNavigationType } from "react-router";
 import { motion, useScroll, useSpring, useReducedMotion, AnimatePresence } from "motion/react";
 import { Header } from "./Header";
 import { Footer } from "./Footer";
+import { AskIdea } from "./AskIdea";
 import { CookieNotice } from "./CookieNotice";
 
 export function Layout() {
@@ -52,6 +53,7 @@ export function Layout() {
       </main>
       <Footer />
       <CookieNotice />
+      <AskIdea />
     </div>
   );
 }

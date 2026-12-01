@@ -81,13 +81,11 @@
   object-fit: contain !important;
 }
 
-.idea-brand-navigation { position: relative; flex: none; }
+.idea-brand-navigation { position: relative; flex: none; z-index: 2; }
+.idea-brand-menu-trigger > * { pointer-events: none; }
 .idea-brand-navigation .idea-brand-menu-trigger {
-  position: absolute;
-  left: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 29%;
+  position: relative;
+  width: auto;
   min-width: 44px;
   min-height: 44px;
   margin: 0;
@@ -740,3 +738,20 @@ html[lang="en"] .idea-navigation-drawer .idea-discovery-nav-item > button {
     transform: none !important;
   }
 }
+
+.idea-account-navigation { position: relative; display: flex; }
+.idea-header-account-dropdown {
+  position: absolute;
+  z-index: 4;
+  inset-block-start: calc(100% + 8px);
+  inset-inline-end: 0;
+  width: min(244px, calc(100vw - 32px));
+  padding: 8px;
+  border: 1px solid var(--idea-line, #726250);
+  border-radius: 12px;
+  background: var(--idea-surface, #25221e);
+  color: var(--idea-text, #f5ede4);
+  backdrop-filter: blur(18px);
+}
+.idea-header-account-dropdown a { display: flex; align-items: center; min-height: 44px; padding-inline: 10px; color: inherit; }
+.idea-header-account-dropdown a:hover { background: rgba(222, 170, 104, .14); }
