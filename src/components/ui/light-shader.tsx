@@ -216,7 +216,7 @@ if (abs(u_contrast - 1.0) > 0.0001) col = (col - 0.5) * u_contrast + 0.5;
  } if (u_cursorPresence > 0.001 && u_cursorEffect > 3.5) {
  float cursorAmount = cursorMask * u_cursorStrength;
  vec3 neutralGlow = col + (vec3(0.18) + col * 0.12) * cursorAmount;
- vec3 tintedGlow = mix(col, u_cursorTint.rgb, clamp(cursorAmount * 0.36, 0.0, 1.0));
+ vec3 tintedGlow = mix(col, u_cursorTint.rgb, clamp(cursorAmount * 0.23, 0.0, 1.0));
  col = mix(neutralGlow, tintedGlow, u_cursorTint.a);
  }
  if (u_grain > 0.0001) col += (grainHash( gl_FragCoord.xy + vec2(u_seed * 17.0, u_seed * 31.0)) - 0.5) * u_grain;
@@ -333,7 +333,7 @@ export function ShaderBackground({ className, mode = "dark" }: { className?: str
       presence += (targetPresence - presence) * follow;
       gl!.uniform4f(scene, canvas!.width, canvas!.height, motion.matches ? 0 : ((now - start) / 1000) * UNIFORMS.timeScale, UNIFORMS.colorCount);
       gl!.uniform4f(space, UNIFORMS.offsetX, UNIFORMS.offsetY, x, y);
-      gl!.uniform4f(cursor, motion.matches ? 0 : presence, UNIFORMS.cursorEffect, light ? 0.65 : UNIFORMS.cursorStrength, UNIFORMS.cursorRadius);
+      gl!.uniform4f(cursor, motion.matches ? 0 : presence, UNIFORMS.cursorEffect, UNIFORMS.cursorStrength, UNIFORMS.cursorRadius);
       gl!.drawArrays(gl!.TRIANGLES, 0, 3);
       if (gl!.getError() !== gl!.NO_ERROR) { canvas!.style.opacity = "0"; return; }
       canvas!.style.opacity = "1";
