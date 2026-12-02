@@ -47,7 +47,7 @@ const DEFAULT_SETTINGS: TileInstallationSettings = {
 const MODEL_DOWNLOAD_TIMEOUT_MS = 240_000;
 const JOB_TIMEOUT_MS = 65_000;
 const MAX_INFERENCE_DIM = 1024;
-const MAX_MOBILE_PHOTO_DIM = 2048;
+const MAX_MOBILE_PHOTO_DIM = 1280;
 const IDEA_CATALOGUE_URL = 'https://idea-dh.com/products';
 type RoomPhoto = HTMLImageElement | HTMLCanvasElement;
 const EDGE_CONTROLS: ReadonlyArray<{ key: keyof EdgeTuning; en: string; ar: string }> = [
@@ -554,10 +554,9 @@ export default function App() {
       setRoom(photo);
 
       await runLockedWorkerJob(async (jobId) => {
-        const [inference, full] = await Promise.all([
-          snapshotForWorker(photo, MAX_INFERENCE_DIM),
-          snapshotForWorker(photo),
-        ]);
+        const handheld = window.matchMedia('(max-width: 768px), (pointer: coarse)').matches;
+        const inference = await snapshotForWorker(photo, handheld ? 512 : MAX_INFERENCE_DIM);
+        const full = await snapshotForWorker(photo);
         return {
           message: {
             type: 'process-room',

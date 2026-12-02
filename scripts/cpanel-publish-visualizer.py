@@ -125,7 +125,37 @@ def main():
     remote = subprocess.check_output(["git", "ls-remote", "origin", "refs/heads/main"], cwd=str(frontend.REPO), universal_newlines=True).split()[0]
     if remote != sha:
         raise RuntimeError("Main advanced; refusing stale visualizer deployment")
-    promote(frontend.REPO / "visualizer/dist", frontend.LIVE / "ai-room-visualizer", frontend.ROOT, sha, health=frontend.health)
+    source = frontend.REPO / "visualizer/dist"
+    live = frontend.LIVE / "ai-room-visualizer"
+    frontend.health()
+    with tempfile.TemporaryDirectory(prefix="visualizer-stage-", dir=str(frontend.ROOT)) as temp:
+        stage = Path(temp)
+        for src in sorted(source.rglob("*")):
+            if src.is_symlink():
+                raise RuntimeError("Unexpected source symlink")
+            if not src.is_file():
+                continue
+            rel = src.relative_to(source)
+            dst = stage / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            original = live / rel
+            data = src.read_bytes()
+            if data.startswith(b"version https://git-lfs.github.com/spec/v1"):
+                match = re.fullmatch(rb"version https://git-lfs.github.com/spec/v1\r?\noid sha256:([0-9a-f]{64})\r?\nsize ([0-9]+)\r?\n?", data)
+                if not match:
+                    raise RuntimeError("Invalid LFS pointer: " + str(rel))
+                oid, size = match.group(1).decode(), int(match.group(2))
+                if original.is_symlink() or not original.is_file() or original.stat().st_size != size or digest(original) != oid:
+                    raise RuntimeError("Missing verified LFS object: " + str(rel))
+                shutil.copy2(str(original), str(dst))
+                if digest(dst) != oid:
+                    raise RuntimeError("LFS verification failed: " + str(rel))
+            elif rel.as_posix() in ("models/manifest.json", "local-catalogue.json") and original.is_file() and not original.is_symlink() and json.loads(data.decode("utf-8")) == json.loads(original.read_text(encoding="utf-8")):
+                # Preserve equivalent JSON bytes to avoid invalidating existing proxy caches.
+                shutil.copy2(str(original), str(dst))
+            else:
+                shutil.copy2(str(src), str(dst))
+        promote(stage, live, frontend.ROOT, sha, health=frontend.health)
 
 if __name__ == "__main__":
     main()

@@ -38,8 +38,10 @@ const INFERENCE_TIMEOUT_MS = 50_000;
 
 // Bounded multi-core WASM SIMD thread count (up to 4 threads when crossOriginIsolated) and proxy = false
 const hwCores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4;
+// Mobile browsers have tighter WASM memory budgets, even when cross-origin isolated.
+const mobileRuntime = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 const wasmThreads =
-  typeof self !== 'undefined' && self.crossOriginIsolated ? Math.min(4, Math.max(2, hwCores)) : 1;
+  !mobileRuntime && self.crossOriginIsolated ? Math.min(4, Math.max(2, hwCores)) : 1;
 ort.env.wasm.wasmPaths = {
   wasm: new URL(wasmUrl, location.origin).href,
   mjs: new URL(mjsUrl, location.origin).href,
@@ -48,10 +50,10 @@ ort.env.wasm.numThreads = wasmThreads;
 ort.env.wasm.proxy = false;
 
 interface RuntimeSingleton {
-  segformer: ort.InferenceSession;
-  yolo: ort.InferenceSession;
-  samEncoder: ort.InferenceSession;
-  samDecoder: ort.InferenceSession;
+  segformer?: ort.InferenceSession;
+  yolo?: ort.InferenceSession;
+  samEncoder?: ort.InferenceSession;
+  samDecoder?: ort.InferenceSession;
   cv: OpenCVApi;
 }
 
@@ -232,6 +234,12 @@ async function createSessionOnce(modelFile: string): Promise<ort.InferenceSessio
 function getRuntimeSingleton(): Promise<RuntimeSingleton> {
   if (!runtimePromise) {
     runtimePromise = (async () => {
+      if (mobileRuntime) {
+        const cv = await withTimeout(loadOpenCVInWorker(import.meta.env.BASE_URL), MODEL_LOAD_TIMEOUT_MS, 'load:opencv.js');
+        runtimeReady = true;
+        emit('runtime-ready');
+        return { cv };
+      }
       const [segformer, yolo, samEncoder, samDecoder, cv] = await Promise.all([
         createSessionOnce(STAGE1_SEMANTIC_MODEL),
         createSessionOnce(STAGE1_YOLO_MODEL),
@@ -252,7 +260,7 @@ function getRuntimeSingleton(): Promise<RuntimeSingleton> {
 }
 
 // Pre-warm all 4 ONNX sessions + OpenCV immediately after first UI frame (120ms)
-setTimeout(() => {
+if (!mobileRuntime) setTimeout(() => {
   void getRuntimeSingleton().catch(() => {
     // Handled when first job runs
   });
@@ -1049,14 +1057,31 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
   const lightExtractMs = 0;
 
   let embedding: ort.Tensor | null = null;
+  const mobileSessions: ort.InferenceSession[] = [];
+  async function session(existing: ort.InferenceSession | undefined, file: string) {
+    if (existing) return existing;
+    const value = await createSessionOnce(file);
+    mobileSessions.push(value);
+    return value;
+  }
+  async function releaseMobile(value: ort.InferenceSession) {
+    if (!mobileRuntime) return;
+    await value.release();
+    const index = mobileSessions.indexOf(value);
+    if (index >= 0) mobileSessions.splice(index, 1);
+  }
   try {
+    const segformer = await session(rt.segformer, STAGE1_SEMANTIC_MODEL);
+    const yolo = await session(rt.yolo, STAGE1_YOLO_MODEL);
     // Stage 1: SegFormer-B0 + YOLO11n-seg on <=1024x1024 inferenceBitmap (wrapped in 15s timeout)
     const stage1 = await withTimeout(
-      runStage1Detection(job.inferenceBitmap, rt.segformer, rt.yolo, ort),
+      runStage1Detection(job.inferenceBitmap, segformer, yolo, ort),
       INFERENCE_TIMEOUT_MS,
       'stage1:segformer+yolo',
     );
     emit('progress', { jobId: job.jobId, stage: 'stage2-wall', value: 0.35 });
+    await releaseMobile(segformer);
+    await releaseMobile(yolo);
     const detectedFixtureBoxes = detectFixtureBoxes(stage1);
 
     // Prepare working RGB buffer for thin-ridge protection before closing inferenceBitmap
@@ -1070,12 +1095,14 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
     const infRgba = readRaster(job.inferenceBitmap);
 
     // Stage 2a: MobileSAM TinyViT Encoder (1024x1024)
+    const encoder = await session(rt.samEncoder, STAGE2_ENCODER);
     const encRes = await withTimeout(
-      encodeImageSam(job.inferenceBitmap, rt.samEncoder, ort),
+      encodeImageSam(job.inferenceBitmap, encoder, ort),
       INFERENCE_TIMEOUT_MS,
       'stage2:mobilesam-encoder',
     );
     embedding = encRes.embedding;
+    const decoder = await session(rt.samDecoder, STAGE2_DECODER);
     closeRaster(job.inferenceBitmap);
 
     const outScale = Math.min(1, 1920 / Math.max(full.width, full.height));
@@ -1088,7 +1115,7 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
     // =========================================================================
     emit('progress', { jobId: job.jobId, stage: 'stage2-furniture', value: 0.48 });
     const fgStep = await withTimeout(
-      refineFurnitureProtectionStage2(rt.samDecoder, embedding, stage1, workingRgb, ort, decoderMaxDim),
+      refineFurnitureProtectionStage2(decoder, embedding, stage1, workingRgb, ort, decoderMaxDim),
       INFERENCE_TIMEOUT_MS,
       'stage2:mobilesam-furniture',
     );
@@ -1100,7 +1127,7 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
     // =========================================================================
     emit('progress', { jobId: job.jobId, stage: 'stage2-floor', value: 0.68 });
     const floorStep = await withTimeout(
-      refineFloorStage2(rt.samDecoder, embedding, stage1, ort, decoderMaxDim, fgStep.protectedForeground),
+      refineFloorStage2(decoder, embedding, stage1, ort, decoderMaxDim, fgStep.protectedForeground),
       INFERENCE_TIMEOUT_MS,
       'stage2:mobilesam-floor',
     );
@@ -1137,7 +1164,7 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
     emit('progress', { jobId: job.jobId, stage: 'stage2-wall', value: 0.86 });
     const wallStep = await withTimeout(
       refineWallStage2(
-        rt.samDecoder,
+        decoder,
         embedding,
         stage1,
         ort,
@@ -1406,6 +1433,9 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
     );
   } finally {
     safeDisposeTensor(embedding);
+    for (const value of mobileSessions.reverse()) {
+      try { await value.release(); } catch { /* continue cleanup */ }
+    }
     try {
       closeRaster(job.inferenceBitmap);
     } catch {
