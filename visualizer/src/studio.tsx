@@ -1,4 +1,3 @@
-import { OfficialCatalogueFrame } from "./OfficialCatalogueFrame";
 import React, { useEffect, useRef, useState } from 'react';
 import { LicensesView } from './LicensesView';
 import type { PipelineReport, SurfaceKind, TileInstallationSettings } from './engine/pipeline/types';
@@ -48,7 +47,6 @@ const MODEL_DOWNLOAD_TIMEOUT_MS = 240_000;
 const JOB_TIMEOUT_MS = 65_000;
 const MAX_INFERENCE_DIM = 1024;
 const MAX_MOBILE_PHOTO_DIM = 1280;
-const IDEA_CATALOGUE_URL = 'https://idea-dh.com/products';
 type RoomPhoto = HTMLImageElement | HTMLCanvasElement;
 const EDGE_CONTROLS: ReadonlyArray<{ key: keyof EdgeTuning; en: string; ar: string }> = [
   { key: 'floor', en: 'Floor coverage', ar: 'امتداد الأرضية' },
@@ -134,6 +132,8 @@ export default function App() {
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
   const [catalogue, setCatalogue] = useState<Product[]>([]);
+  const [catalogueQuery, setCatalogueQuery] = useState('');
+  const [catalogueCategory, setCatalogueCategory] = useState('all');
   const [pendingProduct, setPendingProduct] = useState<Product | null>(null);
   const [comparison, setComparison] = useState(0);
   const [zoom, setZoom] = useState(100);
@@ -576,13 +576,17 @@ export default function App() {
     }
   }
 
-  async function applySurfaceMaterial(product: Product | null, customTileUrl?: string) {
+  async function applySurfaceMaterial(
+    product: Product | null,
+    customTileUrl?: string,
+    targetSurface: SurfaceKind = selected,
+  ) {
     if (isProcessingRef.current || !room || !detSummary) return;
 
-    const accepted = selected === 'floor' ? detSummary.floorAccepted : detSummary.wallAccepted;
+    const accepted = targetSurface === 'floor' ? detSummary.floorAccepted : detSummary.wallAccepted;
     if (!accepted) {
       const reason =
-        selected === 'floor' ? detSummary.floorRejectionReason : detSummary.wallRejectionReason;
+        targetSurface === 'floor' ? detSummary.floorRejectionReason : detSummary.wallRejectionReason;
       setError(
         reason ||
           tr(
@@ -599,7 +603,7 @@ export default function App() {
     setStage('applying');
     const ok = await runLockedWorkerJob(async (jobId) => {
       const texImg = await loadImage(tileSrc);
-      const target = surfaceMaterials.current[selected];
+      const target = surfaceMaterials.current[targetSurface];
       target.product = product;
       target.customUrl = customTileUrl || null;
 
@@ -619,7 +623,7 @@ export default function App() {
         message: {
           type: 'apply-texture',
           jobId,
-          surface: selected,
+          surface: targetSurface,
           tileBitmap: tile.raster,
           settings: target.settings,
           showMaskHighlight: false,
@@ -635,12 +639,21 @@ export default function App() {
   }
 
   async function pickProduct(product: Product) {
-    if (!allowsSurface(product, selected) || !product.tiles?.length) return;
+    if (!product.tiles?.length) return;
+    const targetSurface = allowsSurface(product, selected)
+      ? selected
+      : allowsSurface(product, 'floor')
+        ? 'floor'
+        : allowsSurface(product, 'wall')
+          ? 'wall'
+          : null;
+    if (!targetSurface) return;
+    if (targetSurface !== selected) setSelected(targetSurface);
     setPendingProduct(product);
-    surfaceMaterials.current[selected].product = product;
+    surfaceMaterials.current[targetSurface].product = product;
     bump((v) => v + 1);
     if (room && detSummary) {
-      await applySurfaceMaterial(product);
+      await applySurfaceMaterial(product, undefined, targetSurface);
     }
   }
 
@@ -685,6 +698,17 @@ export default function App() {
 
   const currentMat = surfaceMaterials.current[selected];
   const available = catalogue.filter((p) => allowsSurface(p, selected) && p.tiles?.length);
+  const catalogueCategories = Array.from(new Set(catalogue.map((product) => product.category).filter(Boolean))).sort();
+  const normalizedQuery = catalogueQuery.trim().toLocaleLowerCase(lang === 'ar' ? 'ar' : 'en');
+  const visibleProducts = catalogue.filter((product) => {
+    if (!product.tiles?.length) return false;
+    if (catalogueCategory !== 'all' && product.category !== catalogueCategory) return false;
+    if (!normalizedQuery) return true;
+    return [product.name, product.brand, product.category, product.size, ...(product.types || [])]
+      .join(' ')
+      .toLocaleLowerCase(lang === 'ar' ? 'ar' : 'en')
+      .includes(normalizedQuery);
+  });
   const applyCandidate =
     pendingProduct && allowsSurface(pendingProduct, selected)
       ? pendingProduct
@@ -725,7 +749,7 @@ export default function App() {
 
   return (
     <div className={`studio ${dark ? 'night' : 'day'}`} dir={lang === 'ar' ? 'rtl' : 'ltr'}>
-      <header className="topbar">
+      <header className="topbar idea-studio-commandbar">
         <div className="identity">
           <a href="/" aria-label="IDEA Home" style={{display:"inline-flex",alignItems:"center",flexShrink:0}}><img className="brand" src={asset('/branding/idea-official-cream.png')} alt="IDEA" /></a>
           <img
@@ -736,7 +760,7 @@ export default function App() {
         </div>
         <nav aria-label={tr('Workspace toolbar', 'شريط الأدوات')}>
           <button
-            className="primary"
+            className="primary toolbar-upload"
             disabled={isProcessing}
             onClick={() => {
               setView('studio');
@@ -763,6 +787,7 @@ export default function App() {
             }}
           />
           <button
+            className="quick-room"
             disabled={isProcessing}
             data-testid="quick-room-1"
             onClick={() => void chooseRoom('/rooms/location test .png')}
@@ -770,6 +795,7 @@ export default function App() {
             {tr('Room 1', 'غرفة ١')}
           </button>
           <button
+            className="quick-room"
             disabled={isProcessing}
             data-testid="quick-room-2"
             onClick={() => void chooseRoom('/rooms/catalogue-acacia-floor-room.jpg')}
@@ -777,6 +803,7 @@ export default function App() {
             {tr('Room 2', 'غرفة ٢')}
           </button>
           <button
+            className="quick-room"
             disabled={isProcessing}
             data-testid="quick-room-3"
             onClick={() => void chooseRoom('/rooms/catalogue-acacia-grey-room.jpg')}
@@ -789,7 +816,7 @@ export default function App() {
           >
             {tr('Original', 'الأصل')}
           </button>
-          <button disabled={!room || view !== 'studio' || isProcessing} onClick={exportPng}>
+          <button className="toolbar-export" disabled={!room || view !== 'studio' || isProcessing} onClick={exportPng}>
             {tr('Export PNG', 'تصدير PNG')}
           </button>
           <button
@@ -805,8 +832,8 @@ export default function App() {
           <button onClick={() => setLang(lang === 'en' ? 'ar' : 'en')}>
             {lang === 'en' ? 'العربية' : 'English'}
           </button>
-          <button onClick={() => setDark(!dark)} aria-pressed={dark} aria-label={tr('Toggle theme', 'تبديل المظهر')}>
-            {dark ? '☀' : '☾'}
+          <button className="theme-button" onClick={() => setDark(!dark)} aria-pressed={dark} aria-label={tr('Toggle theme', 'تبديل المظهر')}>
+            {dark ? tr('Light', 'فاتح') : tr('Dark', 'داكن')}
           </button>
         </nav>
       </header>
@@ -992,7 +1019,7 @@ export default function App() {
                         )}
                       </p>
                       <button
-                        className="primary"
+            className="primary toolbar-upload"
                         data-testid="hero-upload-button"
                         disabled={isProcessing}
                         onClick={() => uploadRef.current?.click()}
@@ -1079,12 +1106,39 @@ export default function App() {
             </section>
 
             {right && (
-              <aside className="material-panel official-catalogue-panel">
-                <h2>
-                  <a className="official-catalogue" href={IDEA_CATALOGUE_URL} target="_blank" rel="noopener noreferrer">
-                    {tr('IDEA Catalogue', 'كتالوج IDEA')} <span aria-hidden="true">↗</span>
-                  </a>
-                </h2>
+              <aside className="material-panel idea-studio-library" id="material-panel">
+                <div className="material-panel-header">
+                  <div>
+                    <span className="panel-kicker">{tr('IDEA collection', 'مجموعة IDEA')}</span>
+                    <h2>{tr('Materials & products', 'الخامات والمنتجات')}</h2>
+                  </div>
+                  <span className="catalogue-count" aria-label={tr(`${visibleProducts.length} products`, `${visibleProducts.length} منتج`)}>
+                    {visibleProducts.length}
+                  </span>
+                </div>
+
+                <div className="catalogue-filters">
+                  <label className="catalogue-search">
+                    <span>{tr('Search products', 'البحث في المنتجات')}</span>
+                    <input
+                      className="search"
+                      type="search"
+                      value={catalogueQuery}
+                      placeholder={tr('Name, brand, size…', 'الاسم، العلامة، المقاس…')}
+                      autoComplete="off"
+                      onChange={(event) => setCatalogueQuery(event.currentTarget.value)}
+                    />
+                  </label>
+                  <label>
+                    <span>{tr('Category', 'التصنيف')}</span>
+                    <select value={catalogueCategory} onChange={(event) => setCatalogueCategory(event.currentTarget.value)}>
+                      <option value="all">{tr('All categories', 'كل التصنيفات')}</option>
+                      {catalogueCategories.map((category) => (
+                        <option key={category} value={category}>{category}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
 
                 <button
                   className="primary apply-action-btn"
@@ -1161,13 +1215,41 @@ export default function App() {
                     </select>
                   </label>
                 </details>
-                <OfficialCatalogueFrame
-                  label={tr('Official IDEA products', 'منتجات IDEA الأصلية')}
-                  onSelect={(id) => {
-                    const product = catalogue.find((item) => item.id === id);
-                    if (product) void pickProduct(product);
-                  }}
-                />
+                <div className="catalogue" role="list" aria-label={tr('IDEA materials', 'خامات IDEA')}>
+                  {visibleProducts.map((product) => {
+                    const chosen = pendingProduct?.id === product.id ||
+                      surfaceMaterials.current.floor.product?.id === product.id ||
+                      surfaceMaterials.current.wall.product?.id === product.id;
+                    return (
+                      <button
+                        key={product.id}
+                        type="button"
+                        role="listitem"
+                        className={`product ${chosen ? 'chosen' : ''}`}
+                        disabled={isProcessing}
+                        data-product-id={product.id}
+                        onClick={() => void pickProduct(product)}
+                      >
+                        <span className="product-image">
+                          <img src={imageAsset(product.image || product.tiles[0])} alt="" loading="lazy" decoding="async" />
+                          {chosen && <span className="product-check" aria-hidden="true" />}
+                        </span>
+                        <span className="product-copy">
+                          <b>{product.name}</b>
+                          <span>{[product.brand, product.size].filter(Boolean).join(' · ')}</span>
+                          <span className="product-surfaces">
+                            {(product.types || []).slice(0, 2).join(' / ')}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {!visibleProducts.length && (
+                    <p className="empty-catalogue" role="status">
+                      {tr('No products match your search.', 'لا توجد منتجات مطابقة للبحث.')}
+                    </p>
+                  )}
+                </div>
               </aside>
             )}
           </main>
