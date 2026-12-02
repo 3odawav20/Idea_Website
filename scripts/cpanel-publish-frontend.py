@@ -16,14 +16,32 @@ def fetch(path):
 def static_visualizer_health():
     root=LIVE/"ai-room-visualizer"
     index=root/"index.html"
-    html=fetch("/ai-room-visualizer/")
-    if html!=index.read_bytes():
-        raise RuntimeError("Active static visualizer document mismatch")
-    entries=re.findall(rb'/ai-room-visualizer/assets/index-[A-Za-z0-9_-]+\.(?:js|css)',html)
-    if len(entries)!=2 or not any(e.endswith(b".js") for e in entries) or not any(e.endswith(b".css") for e in entries):
-        raise RuntimeError("Active static visualizer entrypoints missing")
-    for e in entries:
-        route=e.decode("ascii")
+    expected=index.read_bytes()
+    expected_sha=hashlib.sha256(expected).hexdigest()
+    # Check the exact current document at a content-addressed URL. The hosting
+    # reverse proxy may retain the unversioned URL despite Cache-Control.
+    html=fetch("/ai-room-visualizer/?idea_release="+expected_sha[:12])
+    if html!=expected:
+        raise RuntimeError("Active static visualizer document mismatch: disk="+expected_sha+" served="+hashlib.sha256(html).hexdigest())
+    normal=fetch("/ai-room-visualizer/")
+    documents=[html]
+    if normal!=expected:
+        # Only tolerate a known previous document, retained in private release
+        # staging. Unknown HTML is still a hard failure, never a cache excuse.
+        snapshots=list(ROOT.glob("idea-*/http-index.html"))+list(ROOT.glob("visualizer-day-*/index.html"))+list(ROOT.glob("*/index-before-*.html"))
+        known=any(p.is_file() and not p.is_symlink() and p.stat().st_size==len(normal) and p.read_bytes()==normal for p in snapshots)
+        if not known:
+            raise RuntimeError("Unrecognized unversioned static visualizer document: "+hashlib.sha256(normal).hexdigest())
+        print("IDEA_VISUALIZER_CACHE_STALE=1 expected="+expected_sha+" cached="+hashlib.sha256(normal).hexdigest(),flush=True)
+        documents.append(normal)
+    routes=set()
+    for document in documents:
+        entries=re.findall(rb'/ai-room-visualizer/assets/index-[A-Za-z0-9_-]+\.(?:js|css)',document)
+        if len(entries)!=2 or not any(e.endswith(b".js") for e in entries) or not any(e.endswith(b".css") for e in entries):
+            raise RuntimeError("Active static visualizer entrypoints missing")
+        # Include supplementary branding/theme stylesheets, not just Vite.
+        routes.update(e.decode("ascii") for e in re.findall(rb'/ai-room-visualizer/assets/[A-Za-z0-9_.-]+\.(?:js|css)',document))
+    for route in sorted(routes):
         if hashlib.sha256(fetch(route)).hexdigest()!=digest(LIVE/route.lstrip("/")):
             raise RuntimeError("Active static visualizer bundle mismatch: "+route)
     for rel in ("storefront-entry.js","models/manifest.json"):
