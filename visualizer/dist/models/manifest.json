@@ -1,0 +1,80 @@
+{
+  "models": [
+    {
+      "file": "segformer_b0_uint8.onnx",
+      "stage": "Stage 1a: Semantic Surface & Rug Detection (SegFormer-B0 ADE20K)",
+      "quantization": "uint8",
+      "size_bytes": 4159098,
+      "sha256": "4348c9a8a9131e2655ee96134c74aa7ff612e0aeaf8236184b17fcc9f5fdb636",
+      "served_url": "/models/segformer_b0_uint8.onnx",
+      "license_status": "Apache-2.0 / NVIDIA SegFormer (floor, wall, ceiling, rug protection; COCO-80 has no rug class)",
+      "upstream_url": "https://huggingface.co/nvidia/segformer-b0-finetuned-ade-512-512",
+      "runtime": "ONNX Runtime Web (WASM CPU)",
+      "validated_onnx": true,
+      "inputs": [
+        { "name": "pixel_values", "tensor": "FLOAT, 1x3x512x512" }
+      ],
+      "outputs": [
+        { "name": "logits", "tensor": "FLOAT, 1x150x128x128" }
+      ]
+    },
+    {
+      "file": "yolo11n_seg_uint8.onnx",
+      "stage": "Stage 1b: Instance Furniture Protection (YOLO11n-seg COCO-80)",
+      "quantization": "uint8",
+      "size_bytes": 3274416,
+      "sha256": "361853f8c8e6d8154109b701f0c8764097390c6224a92e0e4ce9e65accf0d61c",
+      "served_url": "/models/yolo11n_seg_uint8.onnx",
+      "license_status": "AGPL-3.0 (Demo) / Ultralytics Enterprise License required for closed-source commercial deployment",
+      "upstream_url": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n-seg.pt",
+      "runtime": "ONNX Runtime Web (WASM CPU)",
+      "validated_onnx": true,
+      "inputs": [
+        { "name": "images", "tensor": "FLOAT, 1x3x640x640" }
+      ],
+      "outputs": [
+        { "name": "output0", "tensor": "FLOAT, 1x116x8400" },
+        { "name": "output1", "tensor": "FLOAT, 1x32x160x160" }
+      ]
+    },
+    {
+      "file": "mobilesam_encoder_uint8.onnx",
+      "stage": "Stage 2a: Edge Refinement Image Encoder (MobileSAM TinyViT-5M)",
+      "quantization": "uint8",
+      "size_bytes": 11098270,
+      "sha256": "857a3cf7856f434a63613c21796971a5da39ef3f2cb4c8926fcc09b895ecaac7",
+      "served_url": "/models/mobilesam_encoder_uint8.onnx",
+      "license_status": "Apache-2.0 (MobileSAM TinyViT-5M encoder, quantized to uint8)",
+      "upstream_url": "https://github.com/ChaoningZhang/MobileSAM/raw/master/weights/mobile_sam.pt",
+      "runtime": "ONNX Runtime Web (WASM CPU)",
+      "validated_onnx": true,
+      "inputs": [
+        { "name": "input_image", "tensor": "FLOAT, 1x3x1024x1024" }
+      ],
+      "outputs": [
+        { "name": "image_embeddings", "tensor": "FLOAT, 1x256x64x64" }
+      ]
+    },
+    {
+      "file": "mobilesam_decoder_uint8.onnx",
+      "stage": "Stage 2b: Edge Refinement Prompt + Mask Decoder (MobileSAM)",
+      "quantization": "uint8",
+      "size_bytes": 4648761,
+      "sha256": "5e3cc7da62e6197b107852a66b00e903c71b3647b83cf46c4131c68c4407cea8",
+      "served_url": "/models/mobilesam_decoder_uint8.onnx",
+      "license_status": "Apache-2.0 (MobileSAM prompt encoder + mask decoder, quantized to uint8)",
+      "upstream_url": "https://github.com/ChaoningZhang/MobileSAM/raw/master/weights/mobile_sam.pt",
+      "runtime": "ONNX Runtime Web (WASM CPU)",
+      "validated_onnx": true,
+      "inputs": [
+        { "name": "image_embeddings", "tensor": "FLOAT, 1x256x64x64" },
+        { "name": "point_coords", "tensor": "FLOAT, 1xnum_pointsx2" },
+        { "name": "point_labels", "tensor": "FLOAT, 1xnum_points" }
+      ],
+      "outputs": [
+        { "name": "masks", "tensor": "FLOAT, 1x1x256x256" },
+        { "name": "iou_predictions", "tensor": "FLOAT, 1x1" }
+      ]
+    }
+  ]
+}
