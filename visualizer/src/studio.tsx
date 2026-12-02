@@ -4,6 +4,7 @@ import type { PipelineReport, SurfaceKind, TileInstallationSettings } from './en
 import { DEFAULT_EDGE_TUNING, EDGE_LIMITS, SURFACE_TINT, type EdgeTuning } from './engine/pipeline/edgeTuning';
 import type { TransferableRaster } from './engine/pipeline/rgbaUtil';
 import { productColours } from './catalogueFacets';
+import { visualizerWordmark } from './brandingWordmark';
 import './studio.css';
 
 interface Product {
@@ -786,7 +787,7 @@ export default function App() {
           <a href="/" aria-label="IDEA Home" style={{display:"inline-flex",alignItems:"center",flexShrink:0}}><img className="brand" src={asset('/branding/idea-official-cream.png')} alt="IDEA" /></a>
           <img
             className="wordmark"
-            src={asset('/branding/AI Visualizer Rounded Wordmark.png')}
+            src={visualizerWordmark}
             alt={tr('AI Visualizer', 'عارض الخامات بالذكاء الاصطناعي')}
           />
         </div>

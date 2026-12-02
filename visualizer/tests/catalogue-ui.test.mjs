@@ -52,3 +52,16 @@ test('verified mobile memory and Model Cache v3 safeguards remain intact', async
   assert.match(worker, /await value\.release\(\)/);
   assert.match(worker, /safeDisposeTensor\(embedding\)/);
 });
+
+test('catalogue tracks retain their intrinsic height and logos use the approved assets', async () => {
+  const [css, studio, branding] = await Promise.all([
+    readFile(new URL('src/studio.css', root), 'utf8'),
+    readFile(new URL('src/studio.tsx', root), 'utf8'),
+    readFile(new URL('src/brandingWordmark.ts', root), 'utf8'),
+  ]);
+  assert.match(css, /grid-auto-rows:\s*max-content/);
+  assert.match(css, /\.catalogue \.product\s*\{\s*min-height:\s*108px\s*!important/);
+  assert.match(css, /\.product-image\s*\{\s*flex:\s*0 0 auto/);
+  assert.match(studio, /src=\{visualizerWordmark\}/);
+  assert.match(branding, /data:image\/png;base64,/);
+});
