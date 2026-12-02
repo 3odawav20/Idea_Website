@@ -3,6 +3,7 @@ import { LicensesView } from './LicensesView';
 import type { PipelineReport, SurfaceKind, TileInstallationSettings } from './engine/pipeline/types';
 import { DEFAULT_EDGE_TUNING, EDGE_LIMITS, SURFACE_TINT, type EdgeTuning } from './engine/pipeline/edgeTuning';
 import type { TransferableRaster } from './engine/pipeline/rgbaUtil';
+import { productColours } from './catalogueFacets';
 import './studio.css';
 
 interface Product {
@@ -134,6 +135,11 @@ export default function App() {
   const [catalogue, setCatalogue] = useState<Product[]>([]);
   const [catalogueQuery, setCatalogueQuery] = useState('');
   const [catalogueCategory, setCatalogueCategory] = useState('all');
+  const [catalogueUsage, setCatalogueUsage] = useState('all');
+  const [catalogueFinish, setCatalogueFinish] = useState('all');
+  const [catalogueSize, setCatalogueSize] = useState('all');
+  const [catalogueColour, setCatalogueColour] = useState('all');
+  const [catalogueLook, setCatalogueLook] = useState('all');
   const [pendingProduct, setPendingProduct] = useState<Product | null>(null);
   const [comparison, setComparison] = useState(0);
   const [zoom, setZoom] = useState(100);
@@ -639,7 +645,7 @@ export default function App() {
   }
 
   async function pickProduct(product: Product) {
-    if (!product.tiles?.length) return;
+    if (isProcessingRef.current || !product.tiles?.length) return;
     const targetSurface = allowsSurface(product, selected)
       ? selected
       : allowsSurface(product, 'floor')
@@ -698,17 +704,43 @@ export default function App() {
 
   const currentMat = surfaceMaterials.current[selected];
   const available = catalogue.filter((p) => allowsSurface(p, selected) && p.tiles?.length);
-  const catalogueCategories = Array.from(new Set(catalogue.map((product) => product.category).filter(Boolean))).sort();
+  const catalogueCategories = [{key:'tiles',label:tr('Tiles','بلاط')},{key:'ceramics',label:tr('Ceramics','سيراميك')},{key:'porcelain',label:tr('Porcelain','بورسلين')},{key:'marble',label:tr('Natural marble','رخام طبيعي')}];
+  const catalogueUsages = Array.from(new Set(catalogue.flatMap(p=>p.types || []))).sort();
+  const catalogueSizes = Array.from(new Set(catalogue.map(p=>p.size.toLowerCase()))).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+  const catalogueFinishes = Array.from(new Set(catalogue.flatMap(p=>(p.texture || '').split('/').map(v=>v.trim()).filter(Boolean)))).sort();
+  const looks = [
+    {key:'marble',label:tr('Marble look','شكل الرخام'),pattern:/\b(marble|calacatta|carrara|statuario|onyx|travertin\w*|marfil|crema|emperador|venato|marmo|arabescato|alpino)\b/i},
+    {key:'wood',label:tr('Wood / Parquet look','شكل الخشب والباركيه'),pattern:/\b(wood|oak|walnut|cedar|timber|plank|parquet|teak|pine|bamboo|acacia|forest|chestnut|mahogany)\b/i},
+    {key:'stone',label:tr('Stone / Cement look','شكل الحجر والأسمنت'),pattern:/\b(stone|sandstone|slate|granite|basalt|quartz|concrete|cement|cemento|rock|canyon|lava|cliff|terrazzo|pebble|terra|soil|mineral)\b/i},
+    {key:'decor',label:tr('Mosaic / Decor','موزاييك وزخارف'),pattern:/\b(mosaic|decor|geometric|hex|chevron|floral|vintage|moroccan|patchwork|wave|fluted|trapeze)\b/i},
+  ];
+  const colours = [
+    {key:'grey',label:tr('Grey','رمادي'),pattern:/\b(grey|gray|greyish)\b/i},
+    {key:'beige',label:tr('Beige','بيج'),pattern:/\b(beige|cream|crema|sand)\b/i},
+    {key:'white',label:tr('White / Ivory','أبيض وعاجي'),pattern:/\b(white|offwhite|off\s+white|ivory)\b/i},
+    {key:'brown',label:tr('Brown / Cafe','بني وكافيه'),pattern:/\b(brown|cafe|walnut|havan)\b/i},
+    {key:'black',label:tr('Black','أسود'),pattern:/\bblack\b/i},
+    {key:'blue',label:tr('Blue / Teal','أزرق وبترولي'),pattern:/\b(blue|celeste|teal|aquamarine)\b/i},
+    {key:'green',label:tr('Green','أخضر'),pattern:/\b(green|olive)\b/i},
+    {key:'red',label:tr('Red / Terracotta','أحمر وتيراكوتا'),pattern:/\b(red|cotto|copper|mauve)\b/i},
+    {key:'gold',label:tr('Gold / Yellow','ذهبي وأصفر'),pattern:/\b(gold|yellow)\b/i},
+  ];
   const normalizedQuery = catalogueQuery.trim().toLocaleLowerCase(lang === 'ar' ? 'ar' : 'en');
-  const visibleProducts = catalogue.filter((product) => {
+  const visibleProducts = catalogue.filter(product => {
     if (!product.tiles?.length) return false;
-    if (catalogueCategory !== 'all' && product.category !== catalogueCategory) return false;
-    if (!normalizedQuery) return true;
-    return [product.name, product.brand, product.category, product.size, ...(product.types || [])]
-      .join(' ')
-      .toLocaleLowerCase(lang === 'ar' ? 'ar' : 'en')
-      .includes(normalizedQuery);
+    if (catalogueCategory !== 'all' && (catalogueCategory === 'tiles' ? !['ceramics','porcelain','tiles'].includes(product.category) : product.category !== catalogueCategory)) return false;
+    if (catalogueUsage !== 'all' && !product.types.includes(catalogueUsage)) return false;
+    if (catalogueFinish !== 'all' && !(product.texture || '').split('/').some(v=>v.trim()===catalogueFinish)) return false;
+    if (catalogueSize !== 'all' && product.size.toLowerCase()!==catalogueSize) return false;
+    const colour=(productColours[product.id] || []).join(' ');
+    if (catalogueColour !== 'all' && (catalogueColour==='other' ? colours.some(v=>v.pattern.test(colour)) : !colours.find(v=>v.key===catalogueColour)?.pattern.test(colour))) return false;
+    if (catalogueLook !== 'all' && !looks.find(v=>v.key===catalogueLook)?.pattern.test(product.name+' '+product.texture)) return false;
+    return !normalizedQuery || [product.name,product.brand,product.category,product.size,product.texture,colour,...(product.types||[])].join(' ').toLocaleLowerCase(lang==='ar'?'ar':'en').includes(normalizedQuery);
   });
+  const usageLabel=(v:string)=>({'Floor':tr('Floor','أرضيات'),'Wall':tr('Wall','حوائط'),'Bathroom':tr('Bathroom','حمام'),'Kitchen':tr('Kitchen','مطبخ'),'Outdoor - Floor':tr('Outdoor floor','أرضيات خارجية'),'Outdoor - Wall':tr('Outdoor wall','حوائط خارجية')}[v]||v);
+  const finishLabel=(v:string)=>({'Matt':tr('Matte','مط'),'Glossy':tr('Glossy','لامع'),'Nature':tr('Natural','طبيعي'),'High Resistance':tr('High resistance','مقاومة عالية'),'Anti Slip':tr('Anti-slip','مانع انزلاق')}[v]||v);
+  const resetFilters=()=>{setCatalogueQuery('');setCatalogueCategory('all');setCatalogueUsage('all');setCatalogueFinish('all');setCatalogueSize('all');setCatalogueColour('all');setCatalogueLook('all');};
+  const activeFacetCount=[catalogueCategory,catalogueUsage,catalogueFinish,catalogueSize,catalogueColour,catalogueLook].filter(v=>v!=='all').length;
   const applyCandidate =
     pendingProduct && allowsSurface(pendingProduct, selected)
       ? pendingProduct
@@ -871,9 +903,10 @@ export default function App() {
 
           <main
             className={`workspace ${left ? '' : 'no-left'} ${right ? '' : 'no-right'}`}
+            dir="ltr"
           >
             {left && (
-              <aside className="surface-panel">
+              <aside className="surface-panel" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
                 <h2>{tr('Automatic Surfaces', 'الأسطح التلقائية')}</h2>
                 <button
                   className="primary apply-action-btn"
@@ -976,6 +1009,7 @@ export default function App() {
 
             <section
               className="viewport"
+              dir={lang === 'ar' ? 'rtl' : 'ltr'}
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault();
@@ -1106,7 +1140,7 @@ export default function App() {
             </section>
 
             {right && (
-              <aside className="material-panel idea-studio-library" id="material-panel">
+              <aside className="material-panel idea-studio-library" id="material-panel" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
                 <div className="material-panel-header">
                   <div>
                     <span className="panel-kicker">{tr('IDEA collection', 'مجموعة IDEA')}</span>
@@ -1129,15 +1163,18 @@ export default function App() {
                       onChange={(event) => setCatalogueQuery(event.currentTarget.value)}
                     />
                   </label>
-                  <label>
-                    <span>{tr('Category', 'التصنيف')}</span>
-                    <select value={catalogueCategory} onChange={(event) => setCatalogueCategory(event.currentTarget.value)}>
-                      <option value="all">{tr('All categories', 'كل التصنيفات')}</option>
-                      {catalogueCategories.map((category) => (
-                        <option key={category} value={category}>{category}</option>
-                      ))}
-                    </select>
-                  </label>
+                  <details className="facet-controls">
+                    <summary data-testid="material-filters">{tr('Filters','الفلاتر')} {activeFacetCount ? '('+activeFacetCount+')' : ''}</summary>
+                    <div className="facet-grid">
+                      <label><span>{tr('Material','الخامة')}</span><select data-testid="facet-category" value={catalogueCategory} onChange={e=>setCatalogueCategory(e.currentTarget.value)}><option value="all">{tr('All materials','كل الخامات')}</option>{catalogueCategories.map(v=><option key={v.key} value={v.key}>{v.label}</option>)}</select></label>
+                      <label><span>{tr('Surface / Use','الاستخدام')}</span><select data-testid="facet-usage" value={catalogueUsage} onChange={e=>setCatalogueUsage(e.currentTarget.value)}><option value="all">{tr('All uses','كل الاستخدامات')}</option>{catalogueUsages.map(v=><option key={v} value={v}>{usageLabel(v)}</option>)}</select></label>
+                      <label><span>{tr('Finish','التشطيب')}</span><select data-testid="facet-finish" value={catalogueFinish} onChange={e=>setCatalogueFinish(e.currentTarget.value)}><option value="all">{tr('All finishes','كل التشطيبات')}</option>{catalogueFinishes.map(v=><option key={v} value={v}>{finishLabel(v)}</option>)}</select></label>
+                      <label><span>{tr('Size (cm)','المقاس (سم)')}</span><select data-testid="facet-size" value={catalogueSize} onChange={e=>setCatalogueSize(e.currentTarget.value)}><option value="all">{tr('All sizes','كل المقاسات')}</option>{catalogueSizes.map(v=><option key={v} value={v}>{v}</option>)}</select></label>
+                      <label><span>{tr('Colour','اللون')}</span><select data-testid="facet-colour" value={catalogueColour} onChange={e=>setCatalogueColour(e.currentTarget.value)}><option value="all">{tr('All colours','كل الألوان')}</option>{colours.map(v=><option key={v.key} value={v.key}>{v.label}</option>)}<option value="other">{tr('Other / unspecified','أخرى / غير محدد')}</option></select></label>
+                      <label><span>{tr('Look','الشكل')}</span><select data-testid="facet-look" value={catalogueLook} onChange={e=>setCatalogueLook(e.currentTarget.value)}><option value="all">{tr('All looks','كل الأشكال')}</option>{looks.map(v=><option key={v.key} value={v.key}>{v.label}</option>)}</select></label>
+                    </div>
+                    <button type="button" className="clear-filters" data-testid="clear-filters" onClick={resetFilters}>{tr('Clear filters','مسح الفلاتر')}</button>
+                  </details>
                 </div>
 
                 <button
@@ -1226,6 +1263,7 @@ export default function App() {
                         type="button"
                         role="listitem"
                         className={`product ${chosen ? 'chosen' : ''}`}
+                        aria-pressed={chosen}
                         disabled={isProcessing}
                         data-product-id={product.id}
                         onClick={() => void pickProduct(product)}
