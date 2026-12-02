@@ -149,3 +149,4 @@
 public/images/** -filter -diff -merge -text
 public/media/** -filter -diff -merge -text
 public/fonts/** -filter -diff -merge -text
+public/assets/aistudio/** -filter -diff -merge -text

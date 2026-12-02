@@ -27,6 +27,8 @@ uniform vec4 u_transform;
 uniform vec4 u_space;
  
 uniform vec4 u_cursor;
+
+uniform vec4 u_cursorTint;
  
 #define u_resolution u_scene.xy
  
@@ -211,7 +213,12 @@ if (abs(u_contrast - 1.0) > 0.0001) col = (col - 0.5) * u_contrast + 0.5;
  if (abs(u_brightness) > 0.0001) col += u_brightness;
  if (u_vignette > 0.0001) { float vd = length(screenUv - 0.5) * 1.41421356;
  col *= 1.0 - u_vignette * smoothstep(0.35, 1.0, vd);
- } if (u_cursorPresence > 0.001 && u_cursorEffect > 3.5) col += (vec3(0.18) + col * 0.12) * cursorMask * u_cursorStrength;
+ } if (u_cursorPresence > 0.001 && u_cursorEffect > 3.5) {
+ float cursorAmount = cursorMask * u_cursorStrength;
+ vec3 neutralGlow = col + (vec3(0.18) + col * 0.12) * cursorAmount;
+ vec3 tintedGlow = mix(col, u_cursorTint.rgb, clamp(cursorAmount * 0.23, 0.0, 1.0));
+ col = mix(neutralGlow, tintedGlow, u_cursorTint.a);
+ }
  if (u_grain > 0.0001) col += (grainHash( gl_FragCoord.xy + vec2(u_seed * 17.0, u_seed * 31.0)) - 0.5) * u_grain;
  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
  } `;
@@ -272,9 +279,10 @@ export function ShaderBackground({ className, mode = "dark" }: { className?: str
     const scene = uniform("u_scene"), space = uniform("u_space"), cursor = uniform("u_cursor");
     const light = mode === "light";
     const colors = light
-      ? Array.from({ length: 8 }, (_, i) => i === 0 ? [0.87, 0.89, 0.92] : [0.98, 0.98, 0.99])
+      ? Array.from({ length: 8 }, (_, i) => i === 0 ? [1, 0.976, 0.957] : [1, 1, 1])
       : UNIFORMS.colors;
     gl.uniform3fv(uniform("u_colors[0]"), new Float32Array(colors.flat()));
+    gl.uniform4f(uniform("u_cursorTint"), 253 / 255, 100 / 255, 1 / 255, light ? 1 : 0);
     gl.uniform4f(uniform("u_shape"), UNIFORMS.scale, UNIFORMS.intensity, UNIFORMS.paramA, UNIFORMS.warp);
     gl.uniform4f(uniform("u_surface"), UNIFORMS.detail, UNIFORMS.contrast, light ? 0.025 : UNIFORMS.brightness, UNIFORMS.saturation);
     gl.uniform4f(uniform("u_finish"), UNIFORMS.hue, UNIFORMS.vignette, UNIFORMS.blur, light ? 0.025 : UNIFORMS.grain);
@@ -325,7 +333,7 @@ export function ShaderBackground({ className, mode = "dark" }: { className?: str
       presence += (targetPresence - presence) * follow;
       gl!.uniform4f(scene, canvas!.width, canvas!.height, motion.matches ? 0 : ((now - start) / 1000) * UNIFORMS.timeScale, UNIFORMS.colorCount);
       gl!.uniform4f(space, UNIFORMS.offsetX, UNIFORMS.offsetY, x, y);
-      gl!.uniform4f(cursor, motion.matches ? 0 : presence, UNIFORMS.cursorEffect, light ? 0.25 : UNIFORMS.cursorStrength, UNIFORMS.cursorRadius);
+      gl!.uniform4f(cursor, motion.matches ? 0 : presence, UNIFORMS.cursorEffect, UNIFORMS.cursorStrength, UNIFORMS.cursorRadius);
       gl!.drawArrays(gl!.TRIANGLES, 0, 3);
       if (gl!.getError() !== gl!.NO_ERROR) { canvas!.style.opacity = "0"; return; }
       canvas!.style.opacity = "1";
