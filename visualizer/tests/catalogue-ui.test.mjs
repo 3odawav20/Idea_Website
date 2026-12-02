@@ -65,3 +65,14 @@ test('catalogue tracks retain their intrinsic height and logos use the approved 
   assert.match(studio, /src=\{visualizerWordmark\}/);
   assert.match(branding, /data:image\/png;base64,/);
 });
+test('mobile toolbar keeps labeled actions and rhythm; wordmark shadow is light-mode only', async () => {
+  const [css, studio] = await Promise.all([
+    readFile(new URL('src/studio.css', root), 'utf8'),
+    readFile(new URL('src/studio.tsx', root), 'utf8'),
+  ]);
+  assert.match(css, /--mobile-control: 44px/);
+  assert.doesNotMatch(css, /\.topbar nav[^\n]+nth-of-type/);
+  assert.match(css, /\.day \.wordmark\s*\{\s*filter:\s*drop-shadow\(0 1px 2px rgba\(0,0,0,/);
+  assert.match(studio, /aria-pressed=\{selected === key\}/);
+  assert.match(studio, /<bdi>\{currentMat\.settings\.groutMm\}<\/bdi>/);
+});

@@ -862,7 +862,7 @@ export default function App() {
           >
             {tr('Licenses', 'التراخيص')}
           </button>
-          <button onClick={() => setLang(lang === 'en' ? 'ar' : 'en')}>
+          <button className="language-button" onClick={() => setLang(lang === 'en' ? 'ar' : 'en')}>
             {lang === 'en' ? 'العربية' : 'English'}
           </button>
           <button className="theme-button" onClick={() => setDark(!dark)} aria-pressed={dark} aria-label={tr('Toggle theme', 'تبديل المظهر')}>
@@ -922,6 +922,7 @@ export default function App() {
                       key={key}
                       disabled={isProcessing}
                       className={selected === key ? 'selected' : ''}
+                      aria-pressed={selected === key}
                       onClick={() => {
                         setSelected(key);
                         const nextDefault = catalogue.find((p) => allowsSurface(p, key) && p.tiles?.length) || null;
@@ -1228,7 +1229,7 @@ export default function App() {
                       value={currentMat.settings.groutMm}
                       onChange={(e) => void updateSetting('groutMm', +e.target.value)}
                     />
-                    <span>{currentMat.settings.groutMm} mm</span>
+                    <span className="measurement"><bdi>{currentMat.settings.groutMm}</bdi> {tr('mm', 'مم')}</span>
                   </label>
                   <label>
                     {tr('Grout color', 'لون الفاصل')}
