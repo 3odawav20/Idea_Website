@@ -124,10 +124,31 @@ export function Header() {
   return <>
     <header dir="ltr" style={viewportWidth <= 1024 ? {width:viewportWidth,maxWidth:"100vw",marginLeft:0,marginRight:"auto"} : undefined} className={`idea-reference-header${isHome ? " idea-reference-header--home" : ""}${isOverlayRoute ? " idea-reference-header--overlay" : ""}${scrolled ? " is-scrolled" : ""}${open ? " is-menu-open" : ""}`}>
       <div className="idea-reference-header-row" dir="ltr" style={viewportWidth <= 1024 ? {width:viewportWidth,maxWidth:"100%",marginLeft:0,marginRight:"auto"} : undefined}>
+        <Link className="idea-reference-logo" to="/" aria-label={text("Home", "الرئيسية", "Accueil")}><IdeaLogo compact /></Link>
+        <div className="idea-reference-ticker">
+          <div className="idea-catalogue-announcement" dir={locale === "ar" ? "rtl" : "ltr"}>
+            <span aria-hidden="true">✦</span>
+            {announcement ? (
+              <>
+                <span>{locale === "ar" ? announcement.text_ar : announcement.text_en}</span>
+                <span aria-hidden="true">✦</span>
+                {announcement.link_path && announcement.link_path.startsWith("/") && !announcement.link_path.startsWith("//") &&
+                  <Link to={announcement.link_path}>{text("Learn more", "اعرف المزيد", "En savoir plus")}</Link>}
+              </>
+            ) : (
+              <>
+                <span>{text(`${products.length} products in the catalogue · Explore surfaces & plan your space`, `${products.length} منتج في الكتالوج · اكتشف الخامات وصمّم مساحتك`, `${products.length} produits au catalogue · Découvrez les surfaces`)}</span>
+                <span aria-hidden="true">✦</span>
+                <Link to="/products">{text("Learn more", "اعرف المزيد", "En savoir plus")}</Link>
+              </>
+            )}
+          </div>
+        </div>
+        <div className="idea-reference-actions">{controls()}</div>
         <div ref={brandPopup} className="idea-brand-anchor"><NavigationMenu viewport={false} dir="ltr" value={open ? "main" : ""} onValueChange={v => { setOpen(v === "main"); if(v) setAccountOpen(false); }} className="idea-brand-navigation" aria-label={text("Site navigation","قائمة الموقع","Navigation du site")}>
           <NavigationMenuList className="idea-brand-list">
             <NavigationMenuItem value="main">
-              <NavigationMenuTrigger showChevron={false} className="idea-reference-logo idea-brand-menu-trigger" aria-label={text("Open site navigation","فتح قائمة الموقع","Ouvrir la navigation")} onPointerMove={e => e.preventDefault()} onPointerLeave={e => e.preventDefault()}><IdeaLogo compact /></NavigationMenuTrigger>
+              <NavigationMenuTrigger showChevron={false} className="idea-menu-btn idea-brand-menu-trigger" aria-label={text("Open site navigation","فتح قائمة الموقع","Ouvrir la navigation")} onPointerMove={e => e.preventDefault()} onPointerLeave={e => e.preventDefault()}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M3 5h18M3 10h18M3 15h18M3 20h18" /></svg></NavigationMenuTrigger>
               <NavigationMenuContent id="idea-navigation-drawer" className="idea-navigation-drawer idea-radix-dropdown" dir={locale === "ar" ? "rtl" : "ltr"} onPointerLeave={e => e.preventDefault()} onInteractOutside={e => { if (brandPopup.current?.contains(e.target as Node)) e.preventDefault(); }}>
       <div className="idea-navigation-content">
         <div className="idea-navigation-top"><strong>{text("Menu", "القائمة", "Menu")}</strong><button onClick={() => setOpen(false)} aria-label={text("Close menu", "إغلاق القائمة", "Fermer le menu")}><X size={22} /></button></div>
@@ -151,27 +172,6 @@ export function Header() {
             </NavigationMenuItem>
           </NavigationMenuList>
         </NavigationMenu></div>
-
-        <div className="idea-reference-ticker">
-          <div className="idea-catalogue-announcement" dir={locale === "ar" ? "rtl" : "ltr"}>
-            <span aria-hidden="true">✦</span>
-            {announcement ? (
-              <>
-                <span>{locale === "ar" ? announcement.text_ar : announcement.text_en}</span>
-                <span aria-hidden="true">✦</span>
-                {announcement.link_path && announcement.link_path.startsWith("/") && !announcement.link_path.startsWith("//") &&
-                  <Link to={announcement.link_path}>{text("Learn more", "اعرف المزيد", "En savoir plus")}</Link>}
-              </>
-            ) : (
-              <>
-                <span>{text(`${products.length} products in the catalogue · Explore surfaces & plan your space`, `${products.length} منتج في الكتالوج · اكتشف الخامات وصمّم مساحتك`, `${products.length} produits au catalogue · Découvrez les surfaces`)}</span>
-                <span aria-hidden="true">✦</span>
-                <Link to="/products">{text("Learn more", "اعرف المزيد", "En savoir plus")}</Link>
-              </>
-            )}
-          </div>
-        </div>
-        <div className="idea-reference-actions">{controls()}</div>
       </div>
     </header>
   </>;
