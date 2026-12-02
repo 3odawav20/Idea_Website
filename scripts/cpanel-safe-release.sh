@@ -60,6 +60,7 @@ esac
 # This publisher performs live PHP/MySQL health checks, backs up changed frontend files,
 # preserves .htaccess/API/data, verifies served routes and asset hashes, and rolls back on failure.
 python3 "$REPO/scripts/cpanel-publish-frontend.py" "$SHA" "$RELEASE_DIR"
+python3 "$REPO/scripts/cpanel-publish-visualizer.py" "$SHA"
 
 printf 'IDEA_FRONTEND_PROMOTION_SUCCESS=1\n'
 printf 'IDEA_SOURCE_SHA=%s\n' "$SHA"
