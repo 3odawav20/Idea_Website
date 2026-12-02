@@ -1,0 +1,10 @@
+{
+  "description": "I can’t determine the app’s purpose or audience from these setup instructions, which describe project bootstrapping and deployment verification rather than app functionality.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
