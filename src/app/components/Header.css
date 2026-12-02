@@ -20,14 +20,17 @@
   transition: backdrop-filter 0.28s ease, -webkit-backdrop-filter 0.28s ease, color 0.24s ease;
 }
 
-.idea-reference-header--home {
-  margin-bottom: 0;
-}
 
 /* On full-bleed photographic heroes & auth scenes, pull the scene directly
    behind the transparent blurred glass header so it blends seamlessly. */
 .idea-reference-header--overlay {
   margin-bottom: calc(-1 * var(--idea-header-height));
+}
+
+.idea-reference-header--home {
+  position: fixed;
+  inset: 0 0 auto;
+  margin-block: 0;
 }
 
 .idea-reference-header.is-scrolled,
