@@ -1050,8 +1050,8 @@ export default function App() {
                       <h1>{tr('Automatic Room Tile & Marble Visualizer', 'عارض البلاط والرخام التلقائي للغرف')}</h1>
                       <p>
                         {tr(
-                          'Upload a room photo (or choose a test room below), then select any tile or marble product on the right. 100% client-side CPU WASM.',
-                          'ارفع صورة غرفتك أو اختر غرفة اختبار بالأسفل، ثم اختر أي بلاط أو رخام من القائمة اليمنى.',
+                          'Upload a room photo (or choose a test room below), then choose a tile or marble product from the materials library. 100% client-side CPU WASM.',
+                          'ارفع صورة غرفتك أو اختر غرفة اختبار بالأسفل، ثم اختر البلاط أو الرخام من مكتبة الخامات.',
                         )}
                       </p>
                       <button
@@ -1132,11 +1132,13 @@ export default function App() {
 
               {reportOpen && report && (
                 <div className="report">
-                  <h2>{tr('5-Stage CPU WASM Worker Report & Memory Log', 'تقرير مراحل التشغيل والذاكرة')}</h2>
+                  <div className="report-header">
+                    <h2>{tr('5-Stage CPU WASM Worker Report & Memory Log', 'تقرير مراحل التشغيل والذاكرة')}</h2>
+                    <button type="button" onClick={() => setReportOpen(false)}>{tr('Close', 'إغلاق')}</button>
+                  </div>
                   <pre dir="ltr" data-testid="inference-report">
                     {JSON.stringify(report, null, 2)}
                   </pre>
-                  <button onClick={() => setReportOpen(false)}>{tr('Close', 'إغلاق')}</button>
                 </div>
               )}
             </section>

@@ -268,6 +268,11 @@ input.search, input[type="number"] {
 .toast-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 18px; background: #5b1f15; color: #ffe5db; }
 .toast-banner button { min-height: 32px; padding: 4px 8px; background: transparent; color: inherit; }
 .report { position: absolute; inset: 12px; z-index: 8; padding: 18px; overflow: auto; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); box-shadow: 0 20px 70px rgba(0,0,0,.45); }
+.report-header {
+  position: sticky; top: -18px; display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; padding-block: 8px; background: var(--panel); border-bottom: 1px solid var(--border);
+}
+.report-header button { flex: none; min-height: 44px; }
 .report pre { font-size: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 progress { width: 100%; accent-color: var(--accent); }
 
@@ -421,7 +426,7 @@ progress { width: 100%; accent-color: var(--accent); }
 .brand { width:155px; height:54px; object-fit:contain; }
 .day .brand { background:transparent; padding:0; border-radius:0; filter:drop-shadow(0 1px 1px rgba(60,45,30,.35)); }
 .wordmark { width:232px; height:36px; padding-inline-start:14px; object-fit:contain; }
-.day .wordmark { filter:drop-shadow(0 1px 2px rgba(0,0,0,.62)); }
+.day .wordmark { filter:drop-shadow(0 1px 2px rgba(0,0,0,.50)); }
 .topbar { flex-wrap:wrap; }
 @media(max-width:1180px){ .wordmark {display:block;width:180px;} .brand {width:128px;height:44px;} }
 @media(max-width:820px){
@@ -455,6 +460,11 @@ progress { width: 100%; accent-color: var(--accent); }
   .workspace .facet-controls summary, .workspace .installation-controls summary {
     padding-block: 12px;
   }
+}
+
+/* Keep a one-row toolbar on wider phones in landscape. */
+@media (min-width: 601px) and (max-width: 820px) {
+  .topbar nav { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
 
 /* Phones need the full preview width; keep the adjacent library on wider layouts. */
