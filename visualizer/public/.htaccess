@@ -11,7 +11,9 @@ AddType application/octet-stream .onnx
   Header set Cache-Control "public, max-age=86400"
  </FilesMatch>
  <FilesMatch "^(index\.html|manifest\.json|local-catalogue\.json)$">
-  Header set Cache-Control "no-cache"
+  Header set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+  Header set Pragma "no-cache"
+  Header set Expires "0"
  </FilesMatch>
 </IfModule>
 <IfModule mod_rewrite.c>
