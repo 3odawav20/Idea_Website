@@ -13,7 +13,7 @@ test("New Header: one transparent borderless blurred glass bar with logo, ticker
   assert.match(header, /<IdeaLogo compact \/>/);
   assert.match(header, /idea-reference-ticker/);
   assert.match(header, /idea-reference-actions/);
-  assert.doesNotMatch(header, /idea-menu-btn/); assert.match(header, /idea-brand-menu-trigger/);
+  assert.match(header, /idea-reference-actions[^\n]*\n\s*<div ref=\{brandPopup\}/); assert.match(header, /idea-brand-menu-trigger/);
   assert.match(css, /--idea-header-height:\s*52px/);
   assert.match(css, /background:\s*transparent/);
   assert.match(css, /border:\s*0/);

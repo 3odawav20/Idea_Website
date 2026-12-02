@@ -9,7 +9,7 @@ const discovery=read("src/app/components/DiscoveryNavigation.tsx");
 
 test("Two old horizontal navigation strips are not rendered separately",()=>{
   assert.doesNotMatch(layout,/DiscoveryNavigation|idea-discovery-nav-main/);
-  assert.match(header,/<NavigationMenuContent[\s\S]*<DiscoveryNavigation onNavigate=/); assert.doesNotMatch(header,/<dialog|idea-menu-btn/);
+  assert.match(header,/<NavigationMenuContent[\s\S]*<DiscoveryNavigation onNavigate=/); assert.doesNotMatch(header,/<dialog/);
   assert.equal((header.match(/<DiscoveryNavigation/g)||[]).length,1);
   assert.match(styles,/\.idea-navigation-drawer \.idea-discovery-nav-main\s*\{\s*display:\s*flex;\s*flex-direction:\s*column/);
   assert.match(styles,/\.idea-navigation-drawer \.idea-discovery-nav-utility\s*\{\s*display:\s*grid/);
@@ -22,7 +22,8 @@ test("All the original top and bottom navigation links remain accessible",()=>{
   ])assert.ok(discovery.includes(link), "Missing menu link "+link);
   assert.match(discovery,/onNavigate/);
   assert.match(discovery,/aria-expanded=\{open === item\.id\}/);
-  assert.match(header,/<NavigationMenuTrigger[\s\S]*<IdeaLogo compact/); assert.match(header,/id="idea-navigation-drawer"/);
+  assert.match(header,/<Link className="idea-reference-logo" to="\/"[^\n]*<IdeaLogo compact \/><\/Link>/);
+  assert.match(header,/<NavigationMenuTrigger[^\n]*idea-menu-btn/); assert.match(header,/id="idea-navigation-drawer"/);
 });
 test("Header remains translucent and animates to legible glass on scroll",()=>{
   assert.match(header,/window\.addEventListener\("scroll", onScroll, \{ passive: true \}\)/);

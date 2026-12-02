@@ -12,6 +12,6 @@ const html = await readFile(entry, "utf8");
 const bridge = '<script defer src="/ai-room-visualizer/storefront-entry.js"></script>';
 if (!html.includes(bridge)) {
   if (!html.includes("</head>")) throw new Error("Missing index head for visualizer bridge");
-  await writeFile(entry, html.replace("</head>", bridge + "\\n</head>"), "utf8");
+  await writeFile(entry, html.replace("</head>", bridge + "\n</head>"), "utf8");
 }
 console.log("IDEA cPanel frontend package prepared in dist/. PHP APIs, MySQL data and routing remain host-managed and are never bundled into the frontend release.");
