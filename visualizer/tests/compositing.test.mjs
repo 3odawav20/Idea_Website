@@ -68,8 +68,8 @@ test('Stage 4 contour quad covers all contour points with convex floor perspecti
   assert.ok(quad[0].x <= 180 && quad[1].x >= 420 && quad[2].x >= 580 && quad[3].x <= 20);
 });
 
-test('Zero manual drawing tools, zero main-thread OpenCV/blending, and lock/timeout guards in studio UI', () => {
-  assert.doesNotMatch(studioSrc, /4-point plane|Protect an object|Brush size|smartErase|smartAdd|catalogue-live\.json/);
+test('Worker-only mask editing, zero main-thread OpenCV/blending, and lock/timeout guards in studio UI', () => {
+  assert.doesNotMatch(studioSrc, /4-point plane|Protect an object|smartErase|smartAdd|catalogue-live\.json/);
   assert.doesNotMatch(studioSrc, /warpSurfaceTextureOpenCV|applyLightingAndAlphaBlend|loadOpenCV/);
   assert.match(studioSrc, /local-catalogue\.json/);
   assert.match(studioSrc, /isProcessing/);
