@@ -4,7 +4,6 @@ import { ART_CERAMIC_PRODUCTS } from "../data/artceramicImport";
 import { fetchAbaElMozahemProducts } from "../data/abaElMozahemImport";
 import { useBackend } from "../backend/db";
 import { apiFetch } from "../backend/apiClient";
-import { applyAdminOverride, normalizeAdminOverride, type AdminOverride } from "../data/catalogueOverrides";
 
 export interface QuoteItem {
   productId: string;
@@ -50,7 +49,6 @@ function usePersisted<T>(key: string, initial: T): [T, React.Dispatch<React.SetS
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [rawProducts, setRawProducts] = useState<Product[]>(() => ART_CERAMIC_PRODUCTS);
-  const [overrides, setOverrides] = useState<Map<string, AdminOverride>>(new Map());
 
   useEffect(() => {
     fetchAbaElMozahemProducts()
@@ -65,41 +63,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       });
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    const fetchOverrides = async () => {
-      try {
-        const data = await apiFetch<any[]>("/api/catalogue/overrides");
-        if (!active || !Array.isArray(data)) return;
-        setOverrides(new Map(data.map((row) => [row.product_id, normalizeAdminOverride(row)])));
-      } catch {
-        // Public site continues seamlessly with static approved catalogue
-      }
-    };
-    void fetchOverrides();
-    window.addEventListener("idea:catalogue-updated", fetchOverrides);
-    return () => {
-      active = false;
-      window.removeEventListener("idea:catalogue-updated", fetchOverrides);
-    };
-  }, []);
-
-  const adminProducts = useMemo(
-    () =>
-      rawProducts.map((product) => {
-        const correction = overrides.get(product.id);
-        return correction ? applyAdminOverride(product, correction) : product;
-      }),
-    [rawProducts, overrides]
-  );
-
-  const products = useMemo(
-    () =>
-      adminProducts.filter(
-        (product) => product.approved && overrides.get(product.id)?.visible !== false
-      ),
-    [adminProducts, overrides]
-  );
+  // The public storefront reads the approved imported catalogue. Supplier
+  // product management is a distinct PHP/MySQL flow.
+  const adminProducts = rawProducts;
+  const products = useMemo(() => adminProducts.filter((product) => product.approved), [adminProducts]);
 
   const { session } = useBackend();
   const [favorites, setFavorites] = useState<string[]>([]);

@@ -1,4 +1,5 @@
 /// <reference lib="webworker" />
+import { composeEditedMask, paintMaskStroke, type MaskBrush } from '../engine/pipeline/manualMaskBrush';
 import * as ort from 'onnxruntime-web/wasm';
 import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
 import mjsUrl from 'onnxruntime-web/ort-wasm-simd-threaded.mjs?url';
@@ -86,6 +87,7 @@ interface CachedRoomState {
   protectedMask: Uint8Array;
   tuningBase?: Pick<CachedRoomState, 'floorBinary' | 'wallBinary' | 'wallComponentsBinary' | 'protectedMask'>;
   edgeSoftness?: number;
+  manualEdits?: Partial<Record<SurfaceKind, Int16Array>>;
   showMaskHighlight: boolean;
   lastReport: PipelineReport;
 }
@@ -122,6 +124,7 @@ type WorkerJob =
       jobId: number;
       settings: EdgeTuning;
     }
+  | { type: 'brush-mask'; jobId: number; surface: SurfaceKind; brush?: MaskBrush }
   | {
       type: 'export-masks';
       jobId: number;
@@ -216,11 +219,18 @@ async function fetchModelBytesCached(url: string): Promise<Uint8Array> {
   return bytes;
 }
 
-async function createSessionOnce(modelFile: string): Promise<ort.InferenceSession> {
-  const url = `${import.meta.env.BASE_URL}models/${modelFile}`;
+function modelUrl(modelFile: string): string {
+  return `${import.meta.env.BASE_URL}models/${modelFile}`;
+}
+
+async function createSessionOnce(
+  modelFile: string,
+  prefetchedBytes?: Promise<Uint8Array | undefined>,
+): Promise<ort.InferenceSession> {
+  const url = modelUrl(modelFile);
   return withTimeout(
     (async () => {
-      const bytes = await fetchModelBytesCached(url);
+      const bytes = (await prefetchedBytes) ?? await fetchModelBytesCached(url);
       return ort.InferenceSession.create(bytes, {
         executionProviders: ['wasm'],
         graphOptimizationLevel: 'all',
@@ -909,9 +919,17 @@ function renderFullResFrameInWorker(
   includeHighlightOverlay: boolean,
 ): { frameBuffer: ArrayBuffer; stage4Ms: number; stage5Ms: number } {
   const { origW, origH, maskW, maskH } = room;
+  const floorEdits = room.manualEdits?.floor;
+  const wallEdits = room.manualEdits?.wall;
+  const floor = floorEdits && composeEditedMask(
+    includeHighlightOverlay || room.edgeSoftness ? room.floorAlpha : room.floorBinary, floorEdits, room.protectedMask,
+  );
+  const wall = wallEdits && composeEditedMask(
+    includeHighlightOverlay || room.edgeSoftness ? room.wallAlpha : room.wallBinary, wallEdits, room.protectedMask,
+  );
   if (includeHighlightOverlay) {
     const frameBuffer = renderFastProgressivePreview(
-      room.fullResRgba, origW, origH, room.wallAlpha, room.floorAlpha, maskW, maskH, includeWall, includeFloor,
+      room.fullResRgba, origW, origH, wall?.alpha ?? room.wallAlpha, floor?.alpha ?? room.floorAlpha, maskW, maskH, includeWall, includeFloor,
     );
     return { frameBuffer, stage4Ms: 0, stage5Ms: 0 };
   }
@@ -934,10 +952,10 @@ function renderFullResFrameInWorker(
   const toOutput = (mask: Uint8Array) => upsampleMaskInWorker(mask, maskW, maskH, origW, origH, false);
   const protectedPixels = toOutput(room.protectedMask);
   const floorPixels = toOutput(room.floorBinary);
-  const floorSoftness = room.edgeSoftness
-    ? upsampleMaskInWorker(room.floorAlpha, maskW, maskH, origW, origH, true) : undefined;
-  const wallSoftness = room.edgeSoftness
-    ? upsampleMaskInWorker(room.wallAlpha, maskW, maskH, origW, origH, true) : undefined;
+  const floorSoftness = room.edgeSoftness || floor
+    ? upsampleMaskInWorker(floor?.alpha ?? room.floorAlpha, maskW, maskH, origW, origH, true) : undefined;
+  const wallSoftness = room.edgeSoftness || wall
+    ? upsampleMaskInWorker(wall?.alpha ?? room.wallAlpha, maskW, maskH, origW, origH, true) : undefined;
   try {
     frame.data.set(room.fullResRgba);
     function renderSurface(mask: Uint8Array, geometry: Uint8Array, surface: SurfaceKind,
@@ -956,10 +974,11 @@ function renderFullResFrameInWorker(
 
     if (showWall) {
       const wallPlanes = room.wallComponentsBinary.length ? room.wallComponentsBinary : [room.wallBinary];
-      wallPlanes.forEach((plane, index) => renderSurface(plane,
-        room.tuningBase?.wallComponentsBinary[index] ?? plane, 'wall', showWall, wallTile.settings));
+      const planes = wall ? distributeWallPixels(wall.binary, wallPlanes, maskW, maskH, true) : wallPlanes;
+      planes.forEach((plane, index) => renderSurface(plane,
+        room.tuningBase?.wallComponentsBinary[index] ?? wallPlanes[index] ?? plane, 'wall', showWall, wallTile.settings));
     }
-    if (showFloor) renderSurface(room.floorBinary, room.tuningBase?.floorBinary ?? room.floorBinary,
+    if (showFloor) renderSurface(floor?.binary ?? room.floorBinary, room.tuningBase?.floorBinary ?? room.floorBinary,
       'floor', showFloor, floorTile.settings);
     return { frameBuffer: new Uint8ClampedArray(frame.data).buffer, stage4Ms, stage5Ms };
   } finally { frame.delete(); }
@@ -976,6 +995,11 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
   if (!runtimeReady) {
     emit('runtime-loading', { jobId: job.jobId });
   }
+  // Overlap only the first model's validated bytes with cold OpenCV startup.
+  // Keep mobile session creation and inference sequential to limit WASM memory.
+  let firstModel = mobileRuntime && !runtimeReady
+    ? fetchModelBytesCached(modelUrl(STAGE1_SEMANTIC_MODEL)).catch(() => undefined)
+    : undefined;
   const rt = await getRuntimeSingleton();
   emit('inference-started', { jobId: job.jobId });
   const pipelineStart = performance.now();
@@ -1058,9 +1082,13 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
 
   let embedding: ort.Tensor | null = null;
   const mobileSessions: ort.InferenceSession[] = [];
-  async function session(existing: ort.InferenceSession | undefined, file: string) {
+  async function session(
+    existing: ort.InferenceSession | undefined,
+    file: string,
+    prefetchedBytes?: Promise<Uint8Array | undefined>,
+  ) {
     if (existing) return existing;
-    const value = await createSessionOnce(file);
+    const value = await createSessionOnce(file, prefetchedBytes);
     mobileSessions.push(value);
     return value;
   }
@@ -1071,7 +1099,8 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
     if (index >= 0) mobileSessions.splice(index, 1);
   }
   try {
-    const segformer = await session(rt.segformer, STAGE1_SEMANTIC_MODEL);
+    const segformer = await session(rt.segformer, STAGE1_SEMANTIC_MODEL, firstModel);
+    firstModel = undefined;
     const yolo = await session(rt.yolo, STAGE1_YOLO_MODEL);
     // Stage 1: SegFormer-B0 + YOLO11n-seg on <=1024x1024 inferenceBitmap (wrapped in 15s timeout)
     const stage1 = await withTimeout(
@@ -1548,6 +1577,23 @@ async function handleRefineEdges(job: Extract<WorkerJob, { type: 'refine-edges' 
   }, [frame.frameBuffer]);
 }
 
+async function handleMaskBrush(job: Extract<WorkerJob, { type: 'brush-mask' }>) {
+  const room = cachedRoom;
+  if (!room) throw new Error('NO_ACTIVE_ROOM_SEGMENTATION');
+  const { cv } = await getRuntimeSingleton();
+  const manual = room.manualEdits ?? (room.manualEdits = {});
+  if (job.brush) {
+    const edits = manual[job.surface] ?? (manual[job.surface] = new Int16Array(room.maskW * room.maskH));
+    paintMaskStroke(edits, room.maskW, room.maskH, job.brush);
+  } else {
+    delete manual[job.surface];
+  }
+  const frame = renderFullResFrameInWorker(cv, room, true, true, room.showMaskHighlight);
+  emit('highlight-updated', {
+    jobId: job.jobId, width: room.origW, height: room.origH, buffer: frame.frameBuffer,
+  }, [frame.frameBuffer]);
+}
+
 function handleExportMasks(job: Extract<WorkerJob, { type: 'export-masks' }>) {
   if (!cachedRoom) {
     emit('masks-exported', { jobId: job.jobId, width: 0, height: 0, floorBuffer: null, wallBuffer: null });
@@ -1602,6 +1648,8 @@ async function processQueue(): Promise<void> {
           await handleToggleHighlight(nextJob);
         } else if (nextJob.type === 'refine-edges') {
           await handleRefineEdges(nextJob);
+        } else if (nextJob.type === 'brush-mask') {
+          await handleMaskBrush(nextJob);
         } else if (nextJob.type === 'export-masks') {
           handleExportMasks(nextJob);
         }

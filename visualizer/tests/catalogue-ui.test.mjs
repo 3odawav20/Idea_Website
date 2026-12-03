@@ -76,3 +76,10 @@ test('mobile toolbar keeps labeled actions and rhythm; wordmark shadow is light-
   assert.match(studio, /aria-pressed=\{selected === key\}/);
   assert.match(studio, /<bdi>\{currentMat\.settings\.groutMm\}<\/bdi>/);
 });
+
+test('cold mobile detection only overlaps model bytes, not model sessions', async () => {
+  const worker = await readFile(new URL('src/workers/vision.worker.ts', root), 'utf8');
+  assert.match(worker, /mobileRuntime && !runtimeReady\s*\? fetchModelBytesCached\(modelUrl\(STAGE1_SEMANTIC_MODEL\)\)\.catch\(\(\) => undefined\)/);
+  assert.match(worker, /const bytes = \(await prefetchedBytes\) \?\? await fetchModelBytesCached\(url\)/);
+  assert.match(worker, /await session\(rt\.segformer, STAGE1_SEMANTIC_MODEL, firstModel\);\s*firstModel = undefined;/);
+});

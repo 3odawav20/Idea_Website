@@ -1,3 +1,4 @@
+import type { BrushPoint, MaskBrush } from './engine/pipeline/manualMaskBrush';
 import React, { useEffect, useRef, useState } from 'react';
 import { LicensesView } from './LicensesView';
 import type { PipelineReport, SurfaceKind, TileInstallationSettings } from './engine/pipeline/types';
@@ -147,6 +148,11 @@ export default function App() {
   const [report, setReport] = useState<PipelineReport | null>(null);
   const [detSummary, setDetSummary] = useState<DetectionSummary | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
+  const [brushMode, setBrushMode] = useState<'hand' | MaskBrush['mode']>('hand');
+  const [brushSize, setBrushSize] = useState(7);
+  const [brushFeather, setBrushFeather] = useState(55);
+  const strokeRef = useRef<{ id: number; surface: SurfaceKind; brush: MaskBrush } | null>(null);
+  const brushCursorRef = useRef<HTMLSpanElement>(null);
   const [left, setLeft] = useState(true);
   const [right, setRight] = useState(true);
   const [, bump] = useState(0);
@@ -547,6 +553,8 @@ export default function App() {
 
       surfaceMaterials.current.floor = { product: null, customUrl: null, settings: { ...DEFAULT_SETTINGS } };
       surfaceMaterials.current.wall = { product: null, customUrl: null, settings: { ...DEFAULT_SETTINGS } };
+      strokeRef.current = null;
+      setBrushMode('hand');
       setDetSummary(null);
       setReport(null);
       setSelected(pendingProduct && !allowsSurface(pendingProduct, 'floor') &&
@@ -749,14 +757,63 @@ export default function App() {
 
   const stageLabel: Record<string, string> = {
     idle: tr('Ready for your room', 'جاهز لصورتك'),
-    stage1: tr('Processing… Stage 1 · SegFormer-B0 + YOLO11n-seg (WASM)', 'جاري المعالجة… المرحلة ١'),
-    'stage2-wall': tr('Processing… Stage 2a · Refining Wall Mask (MobileSAM)', 'جاري المعالجة… الحوائط أولاً'),
-    'stage2-floor': tr('Processing… Stage 2b · Refining Floor Mask (MobileSAM)', 'جاري المعالجة… الأرضية ثانيًا'),
-    'stage2-furniture': tr('Processing… Stage 2c · Unified Furniture & Rug Protection', 'جاري المعالجة… حماية الأثاث والسجاد'),
-    applying: tr('Processing… Warping & Blending Tile in Worker', 'جاري المعالجة… تطبيق الخامة'),
+    'loading-models': tr('Preparing the room analysis…', 'بنجهّز تحليل الغرفة…'),
+    stage1: tr('Detecting surfaces…', 'بنحدد الأرضية والحوائط…'),
+    'stage2-wall': tr('Identifying walls…', 'بنحدد الحوائط…'),
+    'stage2-floor': tr('Identifying the floor…', 'بنحدد الأرضية…'),
+    'stage2-furniture': tr('Protecting furniture and rugs…', 'جاري المعالجة… حماية الأثاث والسجاد'),
+    applying: tr('Applying the material…', 'جاري المعالجة… تطبيق الخامة'),
     complete: tr('Automatic detection complete · select or apply a tile', 'اكتمل التحليل · اختر خامة'),
-    error: tr('Pipeline stopped · see notice below', 'توقفت المعالجة'),
+    error: tr('Analysis stopped · see the message below', 'توقفت المعالجة'),
   };
+
+  const editingMask = !!room && !!detSummary && left && brushMode !== 'hand' && comparison === 0;
+  function brushPoint(e: React.PointerEvent): BrushPoint | null {
+    const rect = displayRef.current?.getBoundingClientRect();
+    if (!rect?.width || !rect.height) return null;
+    return { x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height };
+  }
+  function moveMaskBrush(e: React.PointerEvent<HTMLDivElement>) {
+    const point = brushPoint(e);
+    if (!point) return;
+    const cursor = brushCursorRef.current;
+    if (cursor) {
+      cursor.style.left = `${point.x * 100}%`;
+      cursor.style.top = `${point.y * 100}%`;
+      cursor.style.visibility = 'visible';
+      const rect = displayRef.current!.getBoundingClientRect();
+      cursor.style.width = `${Math.min(rect.width, rect.height) * brushSize / 100}px`;
+    }
+    const stroke = strokeRef.current;
+    if (stroke?.id === e.pointerId && stroke.brush.points.length < 1023) {
+      const last = stroke.brush.points.at(-1)!;
+      if (Math.hypot(last.x-point.x,last.y-point.y) > .002) stroke.brush.points.push(point);
+    }
+  }
+  function beginMaskStroke(e: React.PointerEvent<HTMLDivElement>) {
+    if (brushMode === 'hand' || isProcessingRef.current || !e.isPrimary || e.button !== 0) return;
+    const point = brushPoint(e);
+    if (!point) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    strokeRef.current = {id:e.pointerId, surface:selected, brush:{
+      points:[point], mode:brushMode, radius:brushSize/200, feather:brushFeather/100,
+    }};
+    moveMaskBrush(e);
+  }
+  function finishMaskStroke(e: React.PointerEvent<HTMLDivElement>) {
+    const stroke = strokeRef.current;
+    if (!stroke || stroke.id !== e.pointerId) return;
+    const point = brushPoint(e);
+    if (point) stroke.brush.points.push(point);
+    strokeRef.current = null;
+    void sendMaskBrush(stroke.surface, stroke.brush);
+  }
+  async function sendMaskBrush(surface: SurfaceKind, brush?: MaskBrush) {
+    await runLockedWorkerJob(async jobId => ({
+      message:{ type:'brush-mask', jobId, surface, brush }, transfer:[],
+    }));
+  }
 
   function exportPng() {
     if (!displayRef.current) return;
@@ -936,7 +993,7 @@ export default function App() {
 
                 <p className="surface-hint">
                   {tr(
-                    'Progressive Web Worker WASM pipeline: Wall renders first, then Floor, then Furniture & Rug protection.',
+                    'Floor and wall detection runs in the background and protects furniture.',
                     'تتم المعالجة تدريجيًا في الخلفية: الحوائط أولاً ثم الأرضية ثم حماية الأثاث.',
                   )}
                 </p>
@@ -952,8 +1009,8 @@ export default function App() {
 
                 {activeSurfaceRejected && activeRejectionMsg && (
                   <div className="error" role="alert">
-                    <b>{tr('Mask Rejected (IoU < 0.70)', 'تم رفض التحديد (IoU < 0.70)')}</b>
-                    <span>{activeRejectionMsg}</span>
+                    <b>{tr('Surface could not be confirmed', 'لم نتأكد من تحديد السطح')}</b>
+                    <span>{tr('Try a clearer photo of this surface.', 'جرّب صورة أوضح للسطح.')}</span>
                   </div>
                 )}
 
@@ -1006,6 +1063,30 @@ export default function App() {
                     })}
                   </section>
                 )}
+                {room && detSummary && (
+                  <section className="mask-brush-controls" aria-labelledby="mask-brush-heading">
+                    <h3 id="mask-brush-heading">{tr('Edit selected area', 'تعديل تحديد السطح')}</h3>
+                    <div className="mask-brush-tools">
+                      <button type="button" data-testid="mask-hand" disabled={isProcessing}
+                        aria-pressed={brushMode === 'hand'} onClick={() => setBrushMode('hand')}>{tr('Move / scroll', 'تحريك وتمرير')}</button>
+                      <button type="button" data-testid="mask-reset" disabled={isProcessing}
+                        onClick={() => void sendMaskBrush(selected)}>{tr('Reset edits', 'إلغاء الرسم اليدوي')}</button>
+                      <button type="button" data-testid="mask-erase" disabled={isProcessing}
+                        aria-pressed={brushMode === 'erase'} onClick={() => { setComparison(0); setBrushMode('erase'); }}>{tr('Eraser', 'ممحاة')}</button>
+                      <button type="button" data-testid="mask-add" disabled={isProcessing}
+                        aria-pressed={brushMode === 'add'} onClick={() => { setComparison(0); setBrushMode('add'); }}>{tr('Add brush', 'قلم إضافة')}</button>
+                    </div>
+                    <p className="helper">{tr('Edits affect the selected surface. Use Move / scroll to navigate the preview.', 'الرسم على السطح المحدد فقط. اختار تحريك وتمرير عشان تحرّك المعاينة.')}</p>
+                    <label>{tr('Brush size', 'حجم الفرشة')} <bdi>{brushSize}%</bdi>
+                      <input type="range" min={2} max={30} value={brushSize}
+                        onChange={e => setBrushSize(+e.currentTarget.value)} />
+                    </label>
+                    <label>{tr('Edge fade', 'تدرّج الحافة')} <bdi>{brushFeather}%</bdi>
+                      <input type="range" min={0} max={100} value={brushFeather}
+                        onChange={e => setBrushFeather(+e.currentTarget.value)} />
+                    </label>
+                  </section>
+                )}
               </aside>
             )}
 
@@ -1023,8 +1104,8 @@ export default function App() {
                 }
               }}
             >
-              <div className="room-area">
-                <div className="image-wrap" style={{ width: `${zoom}%` }}>
+              <div className={`room-area${room ? ' has-room' : ''}`}>
+                <div className="image-wrap" dir={lang === 'ar' ? 'rtl' : 'ltr'} style={{ width: `${zoom}%` }}>
                   <canvas
                     ref={displayRef}
                     width={960}
@@ -1042,6 +1123,16 @@ export default function App() {
                       clipPath: `inset(0 ${100 - comparison}% 0 0)`,
                     }}
                   />
+                  {editingMask && (
+                    <div data-testid="mask-input" className="mask-brush-input"
+                      onPointerDown={beginMaskStroke} onPointerMove={moveMaskBrush}
+                      onPointerUp={finishMaskStroke}
+                      onPointerCancel={() => { strokeRef.current = null; }}
+                      onPointerLeave={() => { if (brushCursorRef.current) brushCursorRef.current.style.visibility = 'hidden'; }}>
+                      <span ref={brushCursorRef} className="mask-brush-cursor" aria-hidden="true"
+                        />
+                    </div>
+                  )}
                   {room && comparison > 0 && comparison < 100 && (
                     <div className="compare-line" style={{ left: `${comparison}%` }} />
                   )}
@@ -1050,7 +1141,7 @@ export default function App() {
                       <h1>{tr('Automatic Room Tile & Marble Visualizer', 'عارض البلاط والرخام التلقائي للغرف')}</h1>
                       <p>
                         {tr(
-                          'Upload a room photo (or choose a test room below), then choose a tile or marble product from the materials library. 100% client-side CPU WASM.',
+                          'Upload a room photo (or choose a test room below), then choose a tile or marble product from the materials library.',
                           'ارفع صورة غرفتك أو اختر غرفة اختبار بالأسفل، ثم اختر البلاط أو الرخام من مكتبة الخامات.',
                         )}
                       </p>
@@ -1126,18 +1217,22 @@ export default function App() {
               {error && (
                 <div className="error" role="alert">
                   <b>{tr('Notice', 'تنبيه')}</b>
-                  <code dir="ltr">{error}</code>
+                  <span>{tr('We could not complete this step. Try again or use a clearer room photo.', 'ما قدرناش نكمّل الخطوة. جرّب تاني أو استخدم صورة أوضح للغرفة.')}</span>
                 </div>
               )}
 
               {reportOpen && report && (
                 <div className="report">
                   <div className="report-header">
-                    <h2>{tr('5-Stage CPU WASM Worker Report & Memory Log', 'تقرير مراحل التشغيل والذاكرة')}</h2>
+                    <h2>{tr('Room analysis', 'تقرير مراحل التشغيل والذاكرة')}</h2>
                     <button type="button" onClick={() => setReportOpen(false)}>{tr('Close', 'إغلاق')}</button>
                   </div>
                   <pre dir="ltr" data-testid="inference-report">
-                    {JSON.stringify(report, null, 2)}
+                    {JSON.stringify({
+                      [tr('Duration (seconds)', 'المدة (ثواني)')]: Math.round(report.total_detection_ms / 100) / 10,
+                      [tr('Floor recognized', 'تم تحديد الأرضية')]: report.floorAccepted ? tr('Yes','نعم') : tr('No','لا'),
+                      [tr('Walls recognized', 'تم تحديد الحوائط')]: report.wallAccepted ? tr('Yes','نعم') : tr('No','لا'),
+                    }, null, 2)}
                   </pre>
                 </div>
               )}
