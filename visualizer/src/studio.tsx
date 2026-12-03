@@ -748,14 +748,14 @@ export default function App() {
       : currentMat.product || available[0] || null;
 
   const stageLabel: Record<string, string> = {
-    idle: tr('Ready for your room', 'جاهز لصورتك'),
-    stage1: tr('Processing… Stage 1 · SegFormer-B0 + YOLO11n-seg (WASM)', 'جاري المعالجة… المرحلة ١'),
-    'stage2-wall': tr('Processing… Stage 2a · Refining Wall Mask (MobileSAM)', 'جاري المعالجة… الحوائط أولاً'),
-    'stage2-floor': tr('Processing… Stage 2b · Refining Floor Mask (MobileSAM)', 'جاري المعالجة… الأرضية ثانيًا'),
-    'stage2-furniture': tr('Processing… Stage 2c · Unified Furniture & Rug Protection', 'جاري المعالجة… حماية الأثاث والسجاد'),
-    applying: tr('Processing… Warping & Blending Tile in Worker', 'جاري المعالجة… تطبيق الخامة'),
-    complete: tr('Automatic detection complete · select or apply a tile', 'اكتمل التحليل · اختر خامة'),
-    error: tr('Pipeline stopped · see notice below', 'توقفت المعالجة'),
+    idle: tr('Ready for your room', 'جاهز لاستقبال صورتك'),
+    stage1: tr('Preparing your room…', 'جاري تجهيز الغرفة…'),
+    'stage2-wall': tr('Preparing your room…', 'جاري تجهيز الغرفة…'),
+    'stage2-floor': tr('Preparing your room…', 'جاري تجهيز الغرفة…'),
+    'stage2-furniture': tr('Preparing your room…', 'جاري تجهيز الغرفة…'),
+    applying: tr('Applying material…', 'جاري تطبيق الخامة…'),
+    complete: tr('Ready — choose a material', 'جاهز — اختر الخامة'),
+    error: tr('Please try again', 'يرجى المحاولة مرة أخرى'),
   };
 
   function exportPng() {
@@ -891,14 +891,11 @@ export default function App() {
           <div className="subbar" data-testid="status-subbar">
             <div>
               <span className={`status-dot ${isProcessing ? 'busy' : ''}`} />
-              {isProcessing ? `${tr('Processing…', 'جاري المعالجة…')} · ${stageLabel[stage] || stage}` : stageLabel[stage] || stage}
+              {stageLabel[stage] || tr('Preparing your room…', 'جاري تجهيز الغرفة…')}
             </div>
             <div>
               <button onClick={() => setLeft(!left)}>{tr('Surfaces', 'الأسطح')}</button>
               <button onClick={() => setRight(!right)}>{tr('Materials', 'الخامات')}</button>
-              <button className="report-toggle" onClick={() => setReportOpen(!reportOpen)}>
-                {tr('Pipeline report', 'تقرير التحليل')}
-              </button>
             </div>
           </div>
 
@@ -933,26 +930,19 @@ export default function App() {
                   ))}
                 </div>
 
-                <p className="surface-hint">
-                  {tr(
-                    'Progressive Web Worker WASM pipeline: Wall renders first, then Floor, then Furniture & Rug protection.',
-                    'تتم المعالجة تدريجيًا في الخلفية: الحوائط أولاً ثم الأرضية ثم حماية الأثاث.',
-                  )}
-                </p>
-
                 {isProcessing && (
                   <div className="analysis-state" role="status" data-testid="processing-indicator">
                     <span className="analysis-spinner" />
                     <b>{tr('Processing…', 'جاري المعالجة…')}</b>
-                    <small>{stageLabel[stage]}</small>
+
                     <progress max={1} value={progress} />
                   </div>
                 )}
 
                 {activeSurfaceRejected && activeRejectionMsg && (
                   <div className="error" role="alert">
-                    <b>{tr('Mask Rejected (IoU < 0.70)', 'تم رفض التحديد (IoU < 0.70)')}</b>
-                    <span>{activeRejectionMsg}</span>
+                     <b>{tr('Surface could not be detected', 'تعذر تحديد السطح')}</b>
+                     <span>{tr('Try a clearer room photo.', 'جرّب صورة أوضح للغرفة.')}</span>
                   </div>
                 )}
 
@@ -1049,7 +1039,7 @@ export default function App() {
                       <h1>{tr('Automatic Room Tile & Marble Visualizer', 'عارض البلاط والرخام التلقائي للغرف')}</h1>
                       <p>
                         {tr(
-                          'Upload a room photo (or choose a test room below), then select any tile or marble product on the right. 100% client-side CPU WASM.',
+                          'Upload a room photo (or choose a test room below), then select any tile or marble product on the right.',
                           'ارفع صورة غرفتك أو اختر غرفة اختبار بالأسفل، ثم اختر أي بلاط أو رخام من القائمة اليمنى.',
                         )}
                       </p>
@@ -1125,17 +1115,7 @@ export default function App() {
               {error && (
                 <div className="error" role="alert">
                   <b>{tr('Notice', 'تنبيه')}</b>
-                  <code dir="ltr">{error}</code>
-                </div>
-              )}
-
-              {reportOpen && report && (
-                <div className="report">
-                  <h2>{tr('5-Stage CPU WASM Worker Report & Memory Log', 'تقرير مراحل التشغيل والذاكرة')}</h2>
-                  <pre dir="ltr" data-testid="inference-report">
-                    {JSON.stringify(report, null, 2)}
-                  </pre>
-                  <button onClick={() => setReportOpen(false)}>{tr('Close', 'إغلاق')}</button>
+                  <span>{tr('Could not complete the operation. Please try again.', 'تعذر إكمال العملية. يرجى المحاولة مرة أخرى.')}</span>
                 </div>
               )}
             </section>
