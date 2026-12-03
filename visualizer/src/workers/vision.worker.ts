@@ -108,6 +108,7 @@ type WorkerJob =
       mainJsHeapBytes?: number;
       decoderMaxDim?: 512 | 1024;
       sampleRoom?: SampleRoomId;
+      lowMemory?: boolean;
     }
   | {
       type: 'apply-texture';
@@ -1075,7 +1076,7 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
   const roomKey = computeRoomFingerprint(full.rgba, full.width, full.height);
 
   // Instant LRU hit when re-selecting a previously segmented room (<60ms!)
-  const cachedHit = roomMaskLru.find((e) => e.key === roomKey);
+  const cachedHit = job.lowMemory ? undefined : roomMaskLru.find((e) => e.key === roomKey);
   if (cachedHit) {
     try {
       closeRaster(job.inferenceBitmap);
@@ -1168,7 +1169,7 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
     const yolo = await session(rt.yolo, STAGE1_YOLO_MODEL);
     // Download a single next asset during active inference, but still create and
     // release mobile WASM sessions in their existing order.
-    let encoderBytes = mobileRuntime ? prefetchModel(STAGE2_ENCODER) : undefined;
+    let encoderBytes = mobileRuntime && !job.lowMemory ? prefetchModel(STAGE2_ENCODER) : undefined;
     // Stage 1: SegFormer-B0 + YOLO11n-seg on <=1024x1024 inferenceBitmap (wrapped in 15s timeout)
     emit('progress',{jobId:job.jobId,stage:'stage1',value:0.16});
     const stage1 = await withTimeout(
@@ -1195,7 +1196,7 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
     const encoderJob = session(rt.samEncoder, STAGE2_ENCODER, encoderBytes);
     encoderBytes = undefined;
     const encoder = await encoderJob;
-    let decoderBytes = mobileRuntime ? prefetchModel(STAGE2_DECODER) : undefined;
+    let decoderBytes = mobileRuntime && !job.lowMemory ? prefetchModel(STAGE2_DECODER) : undefined;
     emit('progress',{jobId:job.jobId,stage:'stage2-encoder',value:0.38});
     const encRes = await withTimeout(
       encodeImageSam(job.inferenceBitmap, encoder, ort),
@@ -1498,27 +1499,30 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
     tempRoom.lastReport = report;
     cachedRoom = tempRoom;
 
-    // Save compact masks to 3-entry LRU cache so switching back to this room is instant
-    if (roomMaskLru.length >= (mobileRuntime ? 1 : 3)) roomMaskLru.shift();
-    roomMaskLru.push({
-      key: roomKey,
-      maskW,
-      maskH,
-      floorAccepted: tempRoom.floorAccepted,
-      floorIoU: tempRoom.floorIoU,
-      floorRejectionReason: tempRoom.floorRejectionReason,
-      floorBinary: tempRoom.floorBinary.slice(),
-      floorAlpha: tempRoom.floorAlpha.slice(),
-      wallAccepted: tempRoom.wallAccepted,
-      wallIoU: tempRoom.wallIoU,
-      wallRejectionReason: tempRoom.wallRejectionReason,
-      wallBinary: tempRoom.wallBinary.slice(),
-      wallAlpha: tempRoom.wallAlpha.slice(),
-      wallComponentsBinary: tempRoom.wallComponentsBinary.map((b) => b.slice()),
-      wallComponentsAlpha: tempRoom.wallComponentsAlpha.map((a) => a.slice()),
-      protectedMask: tempRoom.protectedMask.slice(),
-      reportTemplate: report,
-    });
+    // Do not retain a second copy of the masks when retrying under memory pressure.
+    if (!job.lowMemory) {
+      // Save compact masks to 3-entry LRU cache so switching back to this room is instant
+      if (roomMaskLru.length >= (mobileRuntime ? 1 : 3)) roomMaskLru.shift();
+      roomMaskLru.push({
+        key: roomKey,
+        maskW,
+        maskH,
+        floorAccepted: tempRoom.floorAccepted,
+        floorIoU: tempRoom.floorIoU,
+        floorRejectionReason: tempRoom.floorRejectionReason,
+        floorBinary: tempRoom.floorBinary.slice(),
+        floorAlpha: tempRoom.floorAlpha.slice(),
+        wallAccepted: tempRoom.wallAccepted,
+        wallIoU: tempRoom.wallIoU,
+        wallRejectionReason: tempRoom.wallRejectionReason,
+        wallBinary: tempRoom.wallBinary.slice(),
+        wallAlpha: tempRoom.wallAlpha.slice(),
+        wallComponentsBinary: tempRoom.wallComponentsBinary.map((b) => b.slice()),
+        wallComponentsAlpha: tempRoom.wallComponentsAlpha.map((a) => a.slice()),
+        protectedMask: tempRoom.protectedMask.slice(),
+        reportTemplate: report,
+      });
+    }
 
     emit(
       'complete',
@@ -1743,6 +1747,11 @@ async function processQueue(): Promise<void> {
           handleExportMasks(nextJob);
         }
       } catch (err) {
+        // A runtime or model error can happen before handleProcessRoom consumes either raster.
+        if (nextJob.type === 'process-room') {
+          closeRaster(nextJob.inferenceBitmap);
+          closeRaster(nextJob.fullResBitmap);
+        }
         emit('error', { jobId: nextJob.jobId, message: String(err) });
       }
     }

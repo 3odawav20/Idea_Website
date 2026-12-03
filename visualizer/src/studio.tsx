@@ -52,9 +52,13 @@ const MODEL_DOWNLOAD_TIMEOUT_MS = 240_000;
 const JOB_TIMEOUT_MS = 65_000;
 const MOBILE_PHASE_TIMEOUT_MS = 240_000;
 const MOBILE_JOB_MAX_MS = 600_000;
-const messageIsRoomFailure = (text:string)=>/Web Worker crashed|out of memory|allocation|wasm memory/i.test(text);
+const messageIsRoomFailure = (text: string) => /Web Worker crashed|out.of.memory|\bOOM\b|allocation failed|failed to allocate|cannot enlarge memory|wasm memory/i.test(text);
 const MAX_INFERENCE_DIM = 1024;
 const MAX_MOBILE_PHOTO_DIM = 1280;
+const RECOVERY_PHOTO_DIM = 960;
+const MOBILE_TEXTURE_DIM = 1024;
+const isHandheldPreview = () => isAppleMobile() ||
+  window.matchMedia('(max-width: 768px), (pointer: coarse)').matches;
 type RoomPhoto = HTMLImageElement | HTMLCanvasElement;
 const EDGE_CONTROLS: ReadonlyArray<{ key: keyof EdgeTuning; en: string; ar: string }> = [
   { key: 'floor', en: 'Floor coverage', ar: 'امتداد الأرضية' },
@@ -69,10 +73,10 @@ const imageAsset = (path: string) => path.startsWith('/images/material-faces/') 
 const roomDimensions = (photo: RoomPhoto) => photo instanceof HTMLImageElement
   ? [photo.naturalWidth, photo.naturalHeight] : [photo.width, photo.height];
 
-function normalizeRoomSize(image: HTMLImageElement): RoomPhoto {
+function normalizeRoomSize(image: RoomPhoto, lowMemory = false): RoomPhoto {
   const [width, height] = roomDimensions(image);
-  const handheld = window.matchMedia('(max-width: 768px), (pointer: coarse)').matches;
-  const scale = handheld ? Math.min(1, MAX_MOBILE_PHOTO_DIM / Math.max(width, height)) : 1;
+  const maxSide = lowMemory ? RECOVERY_PHOTO_DIM : isHandheldPreview() ? MAX_MOBILE_PHOTO_DIM : Infinity;
+  const scale = Math.min(1, maxSide / Math.max(width, height));
   if (scale === 1) return image;
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(width * scale));
@@ -141,7 +145,8 @@ export default function App() {
   const [stage, setStage] = useState('idle');
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
-  const [retryModelLoad, setRetryModelLoad] = useState(false);
+  const [roomRecovery, setRoomRecovery] = useState<'download' | 'memory' | null>(null);
+  const roomSourceRef = useRef('');
   const [toast, setToast] = useState('');
   const [catalogue, setCatalogue] = useState<Product[]>([]);
   const [catalogueQuery, setCatalogueQuery] = useState('');
@@ -379,13 +384,17 @@ export default function App() {
       }
     };
 
-    w.onerror = (ev) => {
-      const err = new Error(ev.message || 'Web Worker crashed');
+    const rejectWorker = (detail?: string) => {
+      const err = new Error(detail ? `Web Worker crashed: ${detail}` : 'Web Worker crashed');
       for (const [, p] of pendingJobResolveRef.current) {
         p.reject(err);
       }
       pendingJobResolveRef.current.clear();
+      for (const finish of pendingMaskExportRef.current.values()) finish(null);
+      pendingMaskExportRef.current.clear();
     };
+    w.onerror = (ev) => rejectWorker(ev.message);
+    w.onmessageerror = () => rejectWorker('invalid worker response');
 
     workerRef.current = w;
     return w;
@@ -444,23 +453,23 @@ export default function App() {
       const text = String(err);
       if (processingRoom && text.includes("MODEL_ASSET_LOAD_FAILED:")) {
         setError(text);
-        setRetryModelLoad(true);
+        setRoomRecovery('download');
         setStage('error');
-      } else if (text.includes('TIMEOUT_15S') || text.includes('PROCESSING_TIMEOUT_15S')) {
-        // FIX 4: Terminate hung worker, respawn clean worker, reset lock, show user-facing toast
+      } else if (messageIsRoomFailure(text) || text.includes('TIMEOUT_15S')) {
+        // Invalidate worker-owned masks when the worker runs out of memory
+        // or stalls. Keep the photo so the user can restart in a smaller mode.
         workerRef.current?.terminate();
         workerRef.current = null;
         runtimeReadyRef.current = false;
-        ensureWorker();
-        const toastMsg = tr(
-          'Processing took too long. Try a smaller image.',
-          'استغرقت المعالجة وقتًا طويلاً. جرّب صورة أصغر حجمًا.',
-        );
-        setToast(toastMsg);
-        setError(toastMsg);
+        pendingFrameRef.current = null;
+        for (const finish of pendingMaskExportRef.current.values()) finish(null);
+        pendingMaskExportRef.current.clear();
+        setDetSummary(null);
+        setReport(null);
+        setRoomRecovery('memory');
+        setError(text);
         setStage('error');
       } else {
-        if (messageIsRoomFailure(text)) { workerRef.current?.terminate();workerRef.current=null;runtimeReadyRef.current=false; }
         setError(text);
         setStage('error');
       }
@@ -565,13 +574,14 @@ export default function App() {
     return img;
   }
 
-  async function chooseRoom(src: string, retryPhoto?: RoomPhoto) {
+  async function chooseRoom(src: string, retryPhoto?: RoomPhoto, lowMemory = false) {
     if (isProcessingRef.current || roomLoadingRef.current) return;
     roomLoadingRef.current=true;
     setRoomLoading(true);
-    setError('');setToast('');setRetryModelLoad(false);setStage('reading-photo');setProgress(0);
+    setError('');setToast('');setRoomRecovery(null);setStage('reading-photo');setProgress(0);
     try {
-      const photo = retryPhoto ?? normalizeRoomSize(await loadImage(src));
+      const photo = normalizeRoomSize(retryPhoto ?? await loadImage(src), lowMemory);
+      roomSourceRef.current = src;
       const [origW, origH] = roomDimensions(photo);
       if (origW * origH > 24_000_000) {
         setToast(tr('Processing took too long. Try a smaller image.', 'الصورة كبيرة جدًا. جرّب صورة أصغر.'));
@@ -596,13 +606,14 @@ export default function App() {
       setRoom(photo);
 
       await runLockedWorkerJob(async (jobId) => {
-        const handheld = window.matchMedia('(max-width: 768px), (pointer: coarse)').matches;
+        const handheld = isHandheldPreview();
         const inference = await snapshotForWorker(photo, handheld ? 512 : MAX_INFERENCE_DIM);
         const full = await snapshotForWorker(photo);
         return {
           message: {
             type: 'process-room',
             sampleRoom: sampleRoomIdFromAssetPath(src),
+            lowMemory,
             jobId,
             inferenceBitmap: inference.raster,
             fullResBitmap: full.raster,
@@ -664,7 +675,7 @@ export default function App() {
         };
       }
 
-      const tile = await snapshotForWorker(texImg);
+      const tile = await snapshotForWorker(texImg, isHandheldPreview() ? MOBILE_TEXTURE_DIM : undefined);
       return {
         message: {
           type: 'apply-texture',
@@ -1246,18 +1257,20 @@ export default function App() {
               {error && (
                 <div className="error" role="alert">
                   <b>{tr('Notice', 'تنبيه')}</b>
-                  <span>{retryModelLoad
+                  <span>{roomRecovery === 'download'
                     ? tr('Could not download the files needed to analyze this photo. Check your connection and try again.', 'تعذّر تنزيل الملفات اللازمة لتحليل الصورة. اتأكد من اتصالك وحاول تاني.')
+                    : roomRecovery === 'memory'
+                    ? tr('Processing stopped. Retry in lighter mode, then choose your materials again.', 'المعالجة وقفت. جرّب الوضع الأخف، وبعدها اختار الخامات تاني.')
                     : tr('Could not complete the operation. Please try again.', 'تعذر إكمال العملية. يرجى المحاولة مرة أخرى.')}</span>
-                  {retryModelLoad && room && (
+                  {roomRecovery && room && (
                     <button
                       type="button"
                       className="primary retry-room-analysis"
                       data-testid="retry-room-analysis"
                       disabled={roomLoading || isProcessing}
-                      onClick={() => void chooseRoom('', room)}
+                      onClick={() => void chooseRoom(roomSourceRef.current, room, roomRecovery === 'memory')}
                     >
-                      {tr('Retry this photo', 'إعادة محاولة تحليل الصورة')}
+                      {roomRecovery === 'memory' ? tr('Retry in lighter mode', 'إعادة المحاولة بوضع أخف') : tr('Retry this photo', 'إعادة محاولة تحليل الصورة')}
                     </button>
                   )}
                 </div>
