@@ -943,8 +943,8 @@ export default function App() {
               {stageLabel[stage] || preparingLabel}
             </div>
             <div>
-              <button onClick={() => setLeft(!left)}>{tr('Surfaces', 'الأسطح')}</button>
-              <button onClick={() => setRight(!right)}>{tr('Materials', 'الخامات')}</button>
+              <button aria-pressed={left} onClick={() => setLeft(!left)}>{tr('Surfaces', 'الأسطح')}</button>
+              <button aria-pressed={right} onClick={() => setRight(!right)}>{tr('Materials', 'الخامات')}</button>
             </div>
           </div>
 
@@ -954,7 +954,11 @@ export default function App() {
           >
             {left && (
               <aside className="surface-panel" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
-                <h2>{tr('Automatic Surfaces', 'الأسطح التلقائية')}</h2>
+                <div className="studio-panel-heading">
+                  <span className="panel-kicker">{tr('01 / Room tools', '٠١ / أدوات الغرفة')}</span>
+                  <h2>{tr('Surfaces', 'الأسطح')}</h2>
+                  <p>{tr('Choose an area to customize.', 'اختر السطح الذي تريد تجديده.')}</p>
+                </div>
                 <button
                   className="primary apply-action-btn"
                   disabled={isProcessing}
@@ -1086,6 +1090,10 @@ export default function App() {
                 }
               }}
             >
+              <div className="studio-preview-heading">
+                <div><span className="panel-kicker">{tr('02 / Your space', '٠٢ / مساحتك')}</span><h2>{tr('Room preview', 'معاينة الغرفة')}</h2></div>
+                <span className="studio-preview-state">{room ? tr('Preview', 'معاينة') : tr('Add a photo', 'أضف صورة')}</span>
+              </div>
               <div className={`room-area${room ? ' has-room' : ''}`}>
                 <div className="image-wrap" dir={lang === 'ar' ? 'rtl' : 'ltr'} style={{ width: `${zoom}%` }}>
                   <canvas
@@ -1120,10 +1128,12 @@ export default function App() {
                   )}
                   {!room && (
                     <div className="welcome welcome-compact">
-                      <h1>{tr('Automatic Room Tile & Marble Visualizer', 'عارض البلاط والرخام التلقائي للغرف')}</h1>
+                      <div className="studio-upload-symbol" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="6" y="8" width="36" height="32" rx="5"/><path d="M6 32l10-10 8 8 8-12 10 14"/><circle cx="16" cy="16" r="2.5"/><path d="M34 4v10m-5-5h10"/></svg></div>
+                      <span className="studio-hero-kicker">{tr('IDEA / Design your space', 'IDEA / صمّم مساحتك')}</span>
+                      <h1>{tr('See your space', 'شاهد مساحتك')}<br/><em>{tr('in a new light.', 'بشكل جديد.')}</em></h1>
                       <p>
                         {tr(
-                          'Upload a room photo (or choose a test room below), then choose a tile or marble product from the materials library.',
+                          'Upload a room photo, choose a surface, and explore real materials from the IDEA collection.',
                           'ارفع صورة غرفتك أو اختر غرفة اختبار بالأسفل، ثم اختر البلاط أو الرخام من مكتبة الخامات.',
                         )}
                       </p>
@@ -1133,8 +1143,9 @@ export default function App() {
                         disabled={isProcessing}
                         onClick={() => uploadRef.current?.click()}
                       >
-                        {tr('Upload Room Photograph', 'تحميل صورة الغرفة')}
+                        {tr('Upload your room', 'تحميل صورة الغرفة')}
                       </button>
+                      <div className="studio-sample-caption">{tr('Or explore a sample room', 'أو جرّب إحدى الغرف')}</div>
                       <div className="sample-actions sample-actions-3">
                         <button
                           disabled={isProcessing}
@@ -1209,9 +1220,10 @@ export default function App() {
               <aside className="material-panel idea-studio-library" id="material-panel" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
                 <div className="material-panel-header">
                   <div>
-                    <span className="panel-kicker">{tr('IDEA collection', 'مجموعة IDEA')}</span>
-                    <h2>{tr('Materials & products', 'الخامات والمنتجات')}</h2>
+                    <span className="panel-kicker">{tr('03 / IDEA collection', '٠٣ / مجموعة IDEA')}</span>
+                    <h2>{tr('Materials', 'الخامات والمنتجات')}</h2>
                   </div>
+                  <span className="studio-featured-swatch" aria-hidden="true"><img src="/images/material-faces/6b9c36991d09931c913e6c53.jpg" alt="" /></span>
                   <span className="catalogue-count" aria-label={tr(`${visibleProducts.length} products`, `${visibleProducts.length} منتج`)}>
                     {visibleProducts.length}
                   </span>
@@ -1255,7 +1267,7 @@ export default function App() {
                       {tr('Processing…', 'جاري المعالجة…')}
                     </>
                   ) : !room ? (
-                    tr('Upload Room First to Apply Tile', 'ارفع صورة الغرفة أولاً')
+                    tr('Choose a room to get started', 'ارفع صورة الغرفة أولاً')
                   ) : (
                     tr(
                       `Apply ${applyCandidate ? applyCandidate.name : 'Tile'}`,
