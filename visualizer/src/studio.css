@@ -829,10 +829,11 @@ html[data-theme="light"] #idea-shared-header .idea-brand-menu-trigger {color:#1c
     display:grid;grid-template-columns:minmax(100px,40%) minmax(0,1fr);text-align:start;
   }
   .studio .material-panel.materials-expanded .catalogue .product-image {
-    min-height:104px;height:100%;aspect-ratio:auto;
+    min-height:104px;height:auto;align-self:stretch;aspect-ratio:auto;
   }
+  .studio .material-panel.materials-expanded .catalogue .product-image > img { position:absolute;inset:0; }
   .studio .material-panel.materials-expanded .catalogue .product-copy {
-    align-content:center;padding:12px;font-size:14px;
+    justify-content:center;padding:12px;font-size:14px;
   }
   .studio .material-panel.materials-expanded .catalogue .product-copy b { font-size:15px; }
   .studio .material-panel.materials-expanded .catalogue .product-copy > span { font-size:12px; }
