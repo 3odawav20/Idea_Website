@@ -765,3 +765,49 @@ html[data-theme="light"] #idea-shared-header .idea-brand-menu-trigger {color:#1c
 @media(prefers-reduced-motion:reduce){.idea-scene-sweep,.idea-scene-divider,.idea-flux-sheen,.idea-flux-label{animation:none!important}.idea-scene-sweep{clip-path:inset(0 50% 0 0)}.idea-scene-divider{left:50%}.idea-flux-fill{transition:none}}
 @media(max-height:430px){.idea-loading-wordmark{top:9px;height:28px}.idea-scene-before,.idea-scene-label{top:46px}.idea-loading-center{padding:14px 18px}.idea-flux{gap:8px}.idea-loading-center p{margin-top:8px}}
 .studio progress {accent-color:#ff6500;}
+
+/* Materials-first browsing. Layout only: leave all room processing untouched. */
+.studio .workspace .material-panel { min-width:0; }
+.studio .material-panel .catalogue { grid-auto-rows:max-content; align-content:start; align-items:stretch; }
+.studio .material-panel .catalogue .product { align-self:stretch; min-width:0; }
+.studio .material-panel .product-copy b { white-space:normal; overflow-wrap:anywhere; line-height:1.35; }
+.studio .material-panel .product-copy > span { white-space:normal; overflow-wrap:anywhere; }
+@media(min-width:1280px){
+ .studio .workspace:not(.no-left):not(.no-right) {grid-template-columns:clamp(290px,23vw,380px) minmax(0,1fr) clamp(290px,23vw,380px);}
+ .studio .workspace.no-left:not(.no-right) {grid-template-columns:minmax(0,1fr) clamp(290px,23vw,380px);}
+ .studio .workspace.no-right:not(.no-left) {grid-template-columns:clamp(290px,23vw,380px) minmax(0,1fr);}
+}
+@media(max-width:820px) and (orientation:portrait){
+ .studio .workspace,.studio .workspace.no-left,.studio .workspace.no-right,.studio .workspace.no-left.no-right {grid-template-columns:minmax(0,1fr); height:auto; min-height:0;}
+ .studio .workspace:not(.no-left):not(.no-right) {grid-template-areas:"preview" "materials" "surfaces";}
+ .studio .workspace.no-left:not(.no-right) {grid-template-areas:"preview" "materials";}
+ .studio .workspace.no-right:not(.no-left) {grid-template-areas:"preview" "surfaces";}
+ .studio .workspace.no-left.no-right {grid-template-areas:"preview";}
+ .studio .workspace .viewport {position:relative;top:auto;}
+ .studio .workspace .room-area.has-room {height:auto;min-height:180px;max-height:55svh;}
+ .studio .workspace .material-panel {height:auto;min-height:0;max-height:none;overflow:visible!important;padding:12px!important;gap:10px!important; border-top:3px solid var(--accent)!important;scroll-margin-top:66px;}
+ .studio .material-panel-header {order:0;gap:8px;padding-block:4px;}
+ .studio .workspace .material-panel-header h2 {font-size:21px;}
+ .studio .material-panel .catalogue-filters {order:1;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;}
+ .studio .material-panel .apply-action-btn {order:2;min-height:44px!important;font-size:13px;}
+ .studio .material-panel .catalogue {order:3;flex:0 0 auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));height:clamp(340px,57svh,580px);min-height:340px;max-height:none;overflow-x:hidden;overflow-y:auto;gap:10px;padding:2px 3px 12px;touch-action:pan-y;overscroll-behavior-y:auto;-webkit-overflow-scrolling:touch;}
+ .studio .material-panel .import-label {order:4;min-height:44px;display:flex;justify-content:center;font-size:13px;}
+ .studio .material-panel .installation-controls {order:5;font-size:13px;}
+ .studio .material-panel .catalogue .product {min-height:0!important;height:auto;}
+ .studio .material-panel .catalogue .product-image {aspect-ratio:1.45;min-height:100px;}
+ .studio .material-panel .product-copy {padding:9px;gap:4px;}
+ .studio .material-panel .product-copy b {font-size:13px;}
+ .studio .material-panel .product-copy > span {font-size:11px;}
+ .studio .material-panel .product-check {width:28px;height:28px;}
+ .studio .material-panel .catalogue-search input {font-size:16px;min-height:44px;}
+ .studio .material-panel .facet-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
+ .studio .material-panel .facet-controls summary {font-size:13px;}
+}
+@media(max-width:932px) and (orientation:landscape) and (max-height:520px){
+ .studio .workspace:not(.no-left):not(.no-right) {grid-template-columns:minmax(0,1fr) minmax(250px,42%);grid-template-areas:"preview materials" "surfaces surfaces";height:auto;min-height:0;}
+ .studio .workspace.no-left:not(.no-right) {grid-template-columns:minmax(0,1fr) minmax(250px,42%);grid-template-areas:"preview materials";height:auto;min-height:0;}
+ .studio .workspace .material-panel {height:auto;max-height:none;min-height:0;}
+ .studio .material-panel .catalogue {grid-template-columns:repeat(2,minmax(0,1fr));height:300px;min-height:300px;max-height:none;flex:none;overflow-y:auto;touch-action:pan-y;overscroll-behavior-y:auto;}
+ .studio .material-panel .product-copy b {font-size:12px;}
+ .studio .material-panel .product-copy > span {font-size:10px;}
+}
