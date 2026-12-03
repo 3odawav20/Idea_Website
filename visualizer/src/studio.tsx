@@ -1,4 +1,5 @@
 import type { BrushPoint, MaskBrush } from './engine/pipeline/manualMaskBrush';
+import { sampleRoomIdFromAssetPath } from './engine/pipeline/sampleRoomMasks';
 import React, { useEffect, useRef, useState } from 'react';
 import { LicensesView } from './LicensesView';
 import type { PipelineReport, SurfaceKind, TileInstallationSettings } from './engine/pipeline/types';
@@ -140,6 +141,7 @@ export default function App() {
   const [stage, setStage] = useState('idle');
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
+  const [retryModelLoad, setRetryModelLoad] = useState(false);
   const [toast, setToast] = useState('');
   const [catalogue, setCatalogue] = useState<Product[]>([]);
   const [catalogueQuery, setCatalogueQuery] = useState('');
@@ -161,6 +163,7 @@ export default function App() {
   const brushCursorRef = useRef<HTMLSpanElement>(null);
   const [left, setLeft] = useState(true);
   const [right, setRight] = useState(true);
+  const [materialsExpanded, setMaterialsExpanded] = useState(false);
   const [, bump] = useState(0);
 
   const displayRef = useRef<HTMLCanvasElement>(null);
@@ -404,6 +407,7 @@ export default function App() {
     const jobId = nextJobIdRef.current++;
     let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
     let hardTimeout: ReturnType<typeof setTimeout> | null = null;
+    let processingRoom = false;
 
     try {
       const worker = ensureWorker();
@@ -411,7 +415,8 @@ export default function App() {
       const perfMem = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
       message.mainJsHeapBytes = perfMem?.usedJSHeapSize ?? 0;
 
-      const mobileRoomJob = message.type === 'process-room' && isAppleMobile();
+      processingRoom = message.type === 'process-room';
+      const mobileRoomJob = processingRoom && (isAppleMobile() || /Android|Mobile/i.test(navigator.userAgent));
       const timeoutPromise = new Promise<never>((_, reject) => {
         if (mobileRoomJob) hardTimeout=setTimeout(()=>reject(new Error('PROCESSING_TIMEOUT_15S')), MOBILE_JOB_MAX_MS);
         const initialWaitMs = mobileRoomJob ? MOBILE_PHASE_TIMEOUT_MS : runtimeReadyRef.current ? JOB_TIMEOUT_MS : MODEL_DOWNLOAD_TIMEOUT_MS;
@@ -437,7 +442,11 @@ export default function App() {
     } catch (err) {
       pendingJobResolveRef.current.delete(jobId);
       const text = String(err);
-      if (text.includes('TIMEOUT_15S') || text.includes('PROCESSING_TIMEOUT_15S')) {
+      if (processingRoom && text.includes("MODEL_ASSET_LOAD_FAILED:")) {
+        setError(text);
+        setRetryModelLoad(true);
+        setStage('error');
+      } else if (text.includes('TIMEOUT_15S') || text.includes('PROCESSING_TIMEOUT_15S')) {
         // FIX 4: Terminate hung worker, respawn clean worker, reset lock, show user-facing toast
         workerRef.current?.terminate();
         workerRef.current = null;
@@ -556,13 +565,13 @@ export default function App() {
     return img;
   }
 
-  async function chooseRoom(src: string) {
+  async function chooseRoom(src: string, retryPhoto?: RoomPhoto) {
     if (isProcessingRef.current || roomLoadingRef.current) return;
     roomLoadingRef.current=true;
     setRoomLoading(true);
-    setError('');setToast('');setStage('reading-photo');setProgress(0);
+    setError('');setToast('');setRetryModelLoad(false);setStage('reading-photo');setProgress(0);
     try {
-      const photo = normalizeRoomSize(await loadImage(src));
+      const photo = retryPhoto ?? normalizeRoomSize(await loadImage(src));
       const [origW, origH] = roomDimensions(photo);
       if (origW * origH > 24_000_000) {
         setToast(tr('Processing took too long. Try a smaller image.', 'الصورة كبيرة جدًا. جرّب صورة أصغر.'));
@@ -593,6 +602,7 @@ export default function App() {
         return {
           message: {
             type: 'process-room',
+            sampleRoom: sampleRoomIdFromAssetPath(src),
             jobId,
             inferenceBitmap: inference.raster,
             fullResBitmap: full.raster,
@@ -620,6 +630,7 @@ export default function App() {
 
     const accepted = targetSurface === 'floor' ? detSummary.floorAccepted : detSummary.wallAccepted;
     if (!accepted) {
+      if (report?.surfaceSource === 'annotated-sample') return;
       const reason =
         targetSurface === 'floor' ? detSummary.floorRejectionReason : detSummary.wallRejectionReason;
       setError(
@@ -849,6 +860,8 @@ export default function App() {
     detSummary &&
     ((selected === 'floor' && !detSummary.floorAccepted) ||
       (selected === 'wall' && !detSummary.wallAccepted));
+  const unavailableSampleWall = report?.surfaceSource === 'annotated-sample' &&
+    selected === 'wall' && detSummary?.wallAccepted === false;
   const activeRejectionMsg =
     detSummary && selected === 'floor'
       ? detSummary.floorRejectionReason
@@ -963,7 +976,7 @@ export default function App() {
             </div>
             <div>
               <button aria-pressed={left} onClick={() => setLeft(!left)}>{tr('Surfaces', 'الأسطح')}</button>
-              <button aria-pressed={right} onClick={() => setRight(!right)}>{tr('Materials', 'الخامات')}</button>
+              <button aria-expanded={right} aria-controls={right ? 'material-panel' : undefined} onClick={() => setRight(!right)}>{tr('Materials', 'الخامات')}</button>
             </div>
           </div>
 
@@ -1013,9 +1026,13 @@ export default function App() {
                 )}
 
                 {activeSurfaceRejected && activeRejectionMsg && (
-                  <div className="error" role="alert">
-                    <b>{tr('Surface could not be confirmed', 'لم نتأكد من تحديد السطح')}</b>
-                    <span>{tr('Try a clearer photo of this surface.', 'جرّب صورة أوضح للسطح.')}</span>
+                  <div className="error" role={unavailableSampleWall ? 'status' : 'alert'}>
+                    <b>{unavailableSampleWall
+                      ? tr('No exposed wall in this room', 'مفيش حائط مكشوف في الغرفة دي')
+                      : tr('Surface could not be confirmed', 'لم نتأكد من تحديد السطح')}</b>
+                    <span>{unavailableSampleWall
+                      ? tr('Try this material on the floor, or choose a different room.', 'جرّب الخامة على الأرضية أو اختار غرفة تانية.')
+                      : tr('Try a clearer photo of this surface.', 'جرّب صورة أوضح للسطح.')}</span>
                   </div>
                 )}
 
@@ -1229,14 +1246,27 @@ export default function App() {
               {error && (
                 <div className="error" role="alert">
                   <b>{tr('Notice', 'تنبيه')}</b>
-                  <span>{tr('Could not complete the operation. Please try again.', 'تعذر إكمال العملية. يرجى المحاولة مرة أخرى.')}</span>
+                  <span>{retryModelLoad
+                    ? tr('Could not download the files needed to analyze this photo. Check your connection and try again.', 'تعذّر تنزيل الملفات اللازمة لتحليل الصورة. اتأكد من اتصالك وحاول تاني.')
+                    : tr('Could not complete the operation. Please try again.', 'تعذر إكمال العملية. يرجى المحاولة مرة أخرى.')}</span>
+                  {retryModelLoad && room && (
+                    <button
+                      type="button"
+                      className="primary retry-room-analysis"
+                      data-testid="retry-room-analysis"
+                      disabled={roomLoading || isProcessing}
+                      onClick={() => void chooseRoom('', room)}
+                    >
+                      {tr('Retry this photo', 'إعادة محاولة تحليل الصورة')}
+                    </button>
+                  )}
                 </div>
               )}
 
             </section>
 
             {right && (
-              <aside className="material-panel idea-studio-library" id="material-panel" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+              <aside className={`material-panel idea-studio-library${materialsExpanded ? ' materials-expanded' : ''}`} id="material-panel" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
                 <div className="material-panel-header">
                   <div>
                     <span className="panel-kicker">{tr('03 / IDEA collection', '٠٣ / مجموعة IDEA')}</span>
@@ -1248,6 +1278,15 @@ export default function App() {
                   </span>
                 </div>
 
+                <button
+                  type="button"
+                  className="materials-expand-toggle"
+                  aria-expanded={materialsExpanded}
+                  aria-controls="material-catalogue"
+                  onClick={() => setMaterialsExpanded(v => !v)}
+                >
+                  {materialsExpanded ? tr('Compact view', 'عرض مختصر') : tr('Larger materials view', 'عرض الخامات بحجم أكبر')}
+                </button>
                 <div className="catalogue-filters">
                   <label className="catalogue-search">
                     <span>{tr('Search products', 'البحث في المنتجات')}</span>
@@ -1277,7 +1316,7 @@ export default function App() {
                 <button
                   className="primary apply-action-btn"
                   data-testid="apply-button"
-                  disabled={isProcessing || !detSummary || !applyCandidate}
+                  disabled={isProcessing || !detSummary || !applyCandidate || unavailableSampleWall}
                   onClick={() => applyCandidate && void applySurfaceMaterial(applyCandidate)}
                 >
                   {isProcessing ? (
@@ -1287,6 +1326,8 @@ export default function App() {
                     </>
                   ) : !room ? (
                     tr('Choose a room to get started', 'ارفع صورة الغرفة أولاً')
+                  ) : unavailableSampleWall ? (
+                    tr('No exposed wall', 'مفيش حائط مكشوف')
                   ) : (
                     tr(
                       `Apply ${applyCandidate ? applyCandidate.name : 'Tile'}`,
@@ -1349,7 +1390,7 @@ export default function App() {
                     </select>
                   </label>
                 </details>
-                <div className="catalogue" role="list" aria-label={tr('IDEA materials', 'خامات IDEA')}>
+                <div className="catalogue" id="material-catalogue" role="list" aria-label={tr('IDEA materials', 'خامات IDEA')}>
                   {visibleProducts.map((product) => {
                     const chosen = pendingProduct?.id === product.id ||
                       surfaceMaterials.current.floor.product?.id === product.id ||

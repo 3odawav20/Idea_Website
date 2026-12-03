@@ -77,9 +77,11 @@ test('mobile toolbar keeps labeled actions and rhythm; wordmark shadow is light-
   assert.match(studio, /<bdi>\{currentMat\.settings\.groutMm\}<\/bdi>/);
 });
 
-test('cold mobile detection only overlaps model bytes, not model sessions', async () => {
+test('cold mobile detection looks ahead one model without changing session creation order', async () => {
   const worker = await readFile(new URL('src/workers/vision.worker.ts', root), 'utf8');
-  assert.match(worker, /mobileRuntime && !runtimeReady\s*\? fetchModelBytesCached\(modelUrl\(STAGE1_SEMANTIC_MODEL\)\)\.catch\(\(\) => undefined\)/);
-  assert.match(worker, /const bytes = \(await prefetchedBytes\) \?\? await fetchModelBytesCached\(url\)/);
+  assert.match(worker, /mobileRuntime && !runtimeReady\s*\? prefetchModel\(STAGE1_SEMANTIC_MODEL\)/);
+  assert.match(worker, /const bytes = await \(prefetchedBytes \?\? fetchModelBytes\(modelFile\)\)/);
   assert.match(worker, /await session\(rt\.segformer, STAGE1_SEMANTIC_MODEL, firstModel\);\s*firstModel = undefined;/);
+  assert.match(worker, /prefetchModel\(STAGE2_ENCODER\)[\s\S]*runStage1Detection\(job\.inferenceBitmap[\s\S]*await releaseMobile\(yolo\)[\s\S]*session\(rt\.samEncoder, STAGE2_ENCODER, encoderBytes\)/);
+  assert.match(worker, /prefetchModel\(STAGE2_DECODER\)[\s\S]*encodeImageSam\(job\.inferenceBitmap[\s\S]*await releaseMobile\(encoder\)[\s\S]*session\(rt\.samDecoder, STAGE2_DECODER, decoderBytes\)/);
 });
