@@ -27,6 +27,9 @@ import type {
   SurfaceKind,
   TileInstallationSettings,
 } from '../engine/pipeline/types';
+import { createSampleRoomMasks, type SampleRoomId, type SampleRoomMasks } from '../engine/pipeline/sampleRoomMasks';
+
+import { createModelAssetLoader, modelAssetSpecs } from './modelAssetLoader';
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 
@@ -104,6 +107,8 @@ type WorkerJob =
       showMaskHighlight: boolean;
       mainJsHeapBytes?: number;
       decoderMaxDim?: 512 | 1024;
+      sampleRoom?: SampleRoomId;
+      lowMemory?: boolean;
     }
   | {
       type: 'apply-texture';
@@ -179,64 +184,37 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 }
 
 const MODEL_CACHE_NAME = 'idea-wasm-models-v3';
-const MODEL_EXPECTED_BYTES: Record<string, number> = {
-  'segformer_b0_uint8.onnx': 4159098,
-  'yolo11n_seg_uint8.onnx': 3274416,
-  'mobilesam_encoder_uint8.onnx': 11098270,
-  'mobilesam_decoder_uint8.onnx': 4648761,
-};
+const subtleCrypto = globalThis.crypto?.subtle;
+const readModelAsset = createModelAssetLoader({
+  fetchResponse: (url, init) => fetch(url, init),
+  openCache: typeof caches !== 'undefined' ? () => caches.open(MODEL_CACHE_NAME) : undefined,
+  digest: subtleCrypto ? async (bytes) => {
+    const hash = await subtleCrypto.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  } : undefined,
+});
 
-async function validModelBytes(response: Response, url: string): Promise<Uint8Array> {
-  if (!response.ok) throw new Error('MODEL_HTTP_' + response.status + ':' + url);
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  const name = url.split('/').pop() || '';
-  const expected = MODEL_EXPECTED_BYTES[name];
-  const type = response.headers.get('content-type') || '';
-  if (/text\/html|application\/json/i.test(type) || bytes[0] !== 8 ||
-      (expected !== undefined && bytes.length !== expected) || bytes.length < 1024) {
-    throw new Error('MODEL_INVALID_BYTES:' + name + ':' + bytes.length);
-  }
-  return bytes;
+function fetchModelBytes(modelFile: string) {
+  const spec = Object.hasOwn(modelAssetSpecs, modelFile) ? modelAssetSpecs[modelFile] : undefined;
+  if (!spec) return Promise.reject(new Error(`Unknown model: ${modelFile}`));
+  const url = new URL(`${import.meta.env.BASE_URL}models/${modelFile}`, self.location.origin);
+  return readModelAsset(url.href, spec);
 }
 
-const modelFetches = new Map<string,Promise<Uint8Array>>();
-function fetchModelBytesCached(url:string):Promise<Uint8Array>{
- const existing=modelFetches.get(url);if(existing)return existing;
- const promise=readModelBytes(url).finally(()=>modelFetches.delete(url));modelFetches.set(url,promise);return promise;
-}
-async function readModelBytes(url: string): Promise<Uint8Array> {
-  let cache: Cache | undefined;
-  if (typeof caches !== 'undefined') {
-    try {
-      cache = await caches.open(MODEL_CACHE_NAME);
-      const hit = await cache.match(url);
-      if (hit) {
-        try { return await validModelBytes(hit, url); }
-        catch { await cache.delete(url); }
-      }
-    } catch { /* Cache storage may be unavailable. */ }
-  }
-  const res = await fetch(url, { cache: 'no-store' });
-  const bytes = await validModelBytes(res.clone(), url);
-  if (cache) {
-    try { await cache.put(url, res); }
-    catch { /* Valid network bytes remain usable. */ }
-  }
-  return bytes;
-}
-
-function modelUrl(modelFile: string): string {
-  return `${import.meta.env.BASE_URL}models/${modelFile}`;
+function prefetchModel(modelFile: string) {
+  const pending = fetchModelBytes(modelFile);
+  // The job may finish or fail before this model is consumed.
+  void pending.catch(() => {});
+  return pending;
 }
 
 async function createSessionOnce(
   modelFile: string,
-  prefetchedBytes?: Promise<Uint8Array | undefined>,
+  prefetchedBytes?: Promise<Uint8Array>,
 ): Promise<ort.InferenceSession> {
-  const url = modelUrl(modelFile);
   return withTimeout(
     (async () => {
-      const bytes = (await prefetchedBytes) ?? await fetchModelBytesCached(url);
+      const bytes = await (prefetchedBytes ?? fetchModelBytes(modelFile));
       return ort.InferenceSession.create(bytes, {
         executionProviders: ['wasm'],
         graphOptimizationLevel: 'all',
@@ -256,16 +234,33 @@ function getRuntimeSingleton(): Promise<RuntimeSingleton> {
         emit('runtime-ready');
         return { cv };
       }
-      const [segformer, yolo, samEncoder, samDecoder, cv] = await Promise.all([
+      const [segformer, yolo, samEncoder, samDecoder, cv] = await Promise.allSettled([
         createSessionOnce(STAGE1_SEMANTIC_MODEL),
         createSessionOnce(STAGE1_YOLO_MODEL),
         createSessionOnce(STAGE2_ENCODER),
         createSessionOnce(STAGE2_DECODER),
         withTimeout(loadOpenCVInWorker(import.meta.env.BASE_URL), MODEL_LOAD_TIMEOUT_MS, 'load:opencv.js'),
       ]);
-      runtimeReady = true;
-      emit('runtime-ready');
-      return { segformer, yolo, samEncoder, samDecoder, cv };
+      if (segformer.status === 'fulfilled' && yolo.status === 'fulfilled' &&
+          samEncoder.status === 'fulfilled' && samDecoder.status === 'fulfilled' &&
+          cv.status === 'fulfilled') {
+        runtimeReady = true;
+        emit('runtime-ready');
+        return {
+          segformer: segformer.value,
+          yolo: yolo.value,
+          samEncoder: samEncoder.value,
+          samDecoder: samDecoder.value,
+          cv: cv.value,
+        };
+      }
+      // A successfully created session must not leak when a peer asset fails
+      // and the visitor retries. OpenCV is managed by its own shared loader.
+      await Promise.allSettled([segformer, yolo, samEncoder, samDecoder].flatMap((result) =>
+        result.status === 'fulfilled' ? [result.value.release()] : [],
+      ));
+      const failure = [segformer, yolo, samEncoder, samDecoder, cv].find((result) => result.status === 'rejected');
+      throw failure?.reason ?? new Error('Visualizer runtime could not initialize');
     })().catch((err) => {
       runtimePromise = null;
       runtimeReady = false;
@@ -274,13 +269,6 @@ function getRuntimeSingleton(): Promise<RuntimeSingleton> {
   }
   return runtimePromise;
 }
-
-// Pre-warm all 4 ONNX sessions + OpenCV immediately after first UI frame (120ms)
-if (!mobileRuntime) setTimeout(() => {
-  void getRuntimeSingleton().catch(() => {
-    // Handled when first job runs
-  });
-}, 120);
 
 interface RoomMaskCacheEntry {
   key: string;
@@ -318,11 +306,11 @@ function computeRoomFingerprint(rgba: Uint8ClampedArray, w: number, h: number): 
   return `${w}x${h}:${hash.toString(16)}`;
 }
 
-function recordMemory(cv: OpenCVApi, mainJsHeapBytes = 0): MemorySnapshot {
+function recordMemory(cv: OpenCVApi | undefined, mainJsHeapBytes = 0): MemorySnapshot {
   completedRuns++;
   const perfMem = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
   const usedJSHeapBytes = perfMem?.usedJSHeapSize || mainJsHeapBytes || 0;
-  const cvWasmHeapBytes = cv.HEAPU8?.buffer?.byteLength ?? 0;
+  const cvWasmHeapBytes = cv?.HEAPU8?.buffer?.byteLength ?? 0;
   const snap: MemorySnapshot = {
     run: completedRuns,
     usedJSHeapBytes,
@@ -990,6 +978,62 @@ function renderFullResFrameInWorker(
   } finally { frame.delete(); }
 }
 
+// A guided preview must not await inference model downloads or OpenCV.
+function completeSampleRoom(
+  job: Extract<WorkerJob, { type: 'process-room' }>,
+  masks: SampleRoomMasks, maskW: number, maskH: number, started: number,
+) {
+  const full = bitmapToRgbaAndClose(job.fullResBitmap);
+  const infW = job.inferenceBitmap.width;
+  const infH = job.inferenceBitmap.height;
+  closeRaster(job.inferenceBitmap);
+  const floorAccepted = masks.floor.some(Boolean);
+  const wallAccepted = masks.wall.some(Boolean);
+  const wallRejectionReason = wallAccepted ? undefined : 'No exposed architectural wall in this sample.';
+  const buffer = job.showMaskHighlight
+    ? renderFastProgressivePreview(full.rgba, full.width, full.height,
+      masks.wall, masks.floor, maskW, maskH, wallAccepted, floorAccepted)
+    : full.rgba.slice().buffer;
+  const elapsed = Math.round(performance.now() - started);
+  const report: PipelineReport = {
+    provider: 'wasm',
+    surfaceSource: 'annotated-sample',
+    numThreads: Number(ort.env.wasm.numThreads || wasmThreads),
+    proxy: Boolean(ort.env.wasm.proxy),
+    models: { stage1Semantic: '', stage1Yolo: '', stage2Encoder: '', stage2Decoder: '', quantization: 'uint8' },
+    originalSize: [full.width, full.height],
+    inferenceInputSize: [0, 0],
+    workingSize: [maskW, maskH],
+    decoderGridSize: [0, 0],
+    outputSize: [full.width, full.height],
+    segformer_ms: 0, yolo_ms: 0, stage1_ms: 0,
+    mobilesam_encoder_ms: 0, mobilesam_decoder_ms: 0, stage2_ms: 0,
+    stage3_ms: 0, stage4_ms: 0, stage5_ms: 0,
+    total_detection_ms: elapsed, total_pipeline_ms: elapsed,
+    ttaApplied: false, yoloInstancesDetected: 0,
+    // IoU is intentionally unset in substance (protocol uses a numeric zero):
+    // these are authored masks, not measurements against independent ground truth.
+    floorIoU: 0, floorAccepted,
+    wallIoU: 0, wallAccepted, wallRejectionReason,
+    detectedClasses: {},
+    regionsDetected: (floorAccepted ? 1 : 0) + masks.wallPlanes.length,
+    memory: recordMemory(undefined, job.mainJsHeapBytes),
+    memoryHistory: [...memoryHistory],
+  };
+  cachedRoom = {
+    origW: full.width, origH: full.height, infW, infH, maskW, maskH,
+    fullResRgba: full.rgba, lightingMap: new Uint8Array(0),
+    floorAccepted, floorIoU: 0, floorBinary: masks.floor, floorAlpha: masks.floor,
+    wallAccepted, wallIoU: 0, wallRejectionReason, wallBinary: masks.wall, wallAlpha: masks.wall,
+    wallComponentsBinary: masks.wallPlanes, wallComponentsAlpha: masks.wallPlanes,
+    protectedMask: masks.protected, showMaskHighlight: job.showMaskHighlight, lastReport: report,
+  };
+  emit('complete', {
+    jobId: job.jobId, width: full.width, height: full.height, buffer,
+    floorAccepted, floorIoU: 0, wallAccepted, wallIoU: 0, wallRejectionReason, report,
+  }, [buffer]);
+}
+
 async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' }>) {
   const decoderMaxDim: 512 | 1024 = job.decoderMaxDim ?? 1024;
 
@@ -998,13 +1042,27 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
   activeTiles.wall.canvas = null;
   releasePreviousRoomBuffers();
 
+  if (job.sampleRoom) {
+    const started = performance.now();
+    const bmp = job.fullResBitmap;
+    const ratio = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
+    const maskW = Math.max(1, Math.round(bmp.width * ratio));
+    const maskH = Math.max(1, Math.round(bmp.height * ratio));
+    const masks = createSampleRoomMasks(job.sampleRoom, maskW, maskH);
+    if (masks) {
+      completeSampleRoom(job, masks, maskW, maskH, started);
+      return;
+    }
+    // An unknown or unexpectedly cropped fixture must take the standard path.
+  }
+
   if (!runtimeReady) {
     emit('runtime-loading', { jobId: job.jobId });
   }
   // Overlap only the first model's validated bytes with cold OpenCV startup.
   // Keep mobile session creation and inference sequential to limit WASM memory.
   let firstModel = mobileRuntime && !runtimeReady
-    ? fetchModelBytesCached(modelUrl(STAGE1_SEMANTIC_MODEL)).catch(() => undefined)
+    ? prefetchModel(STAGE1_SEMANTIC_MODEL)
     : undefined;
   const rt = await getRuntimeSingleton();
   emit('inference-started', { jobId: job.jobId });
@@ -1018,7 +1076,7 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
   const roomKey = computeRoomFingerprint(full.rgba, full.width, full.height);
 
   // Instant LRU hit when re-selecting a previously segmented room (<60ms!)
-  const cachedHit = roomMaskLru.find((e) => e.key === roomKey);
+  const cachedHit = job.lowMemory ? undefined : roomMaskLru.find((e) => e.key === roomKey);
   if (cachedHit) {
     try {
       closeRaster(job.inferenceBitmap);
@@ -1091,7 +1149,7 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
   async function session(
     existing: ort.InferenceSession | undefined,
     file: string,
-    prefetchedBytes?: Promise<Uint8Array | undefined>,
+    prefetchedBytes?: Promise<Uint8Array>,
   ) {
     if (existing) return existing;
     const value = await createSessionOnce(file, prefetchedBytes);
@@ -1109,6 +1167,9 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
     const segformer = await session(rt.segformer, STAGE1_SEMANTIC_MODEL, firstModel);
     firstModel = undefined;
     const yolo = await session(rt.yolo, STAGE1_YOLO_MODEL);
+    // Download a single next asset during active inference, but still create and
+    // release mobile WASM sessions in their existing order.
+    let encoderBytes = mobileRuntime && !job.lowMemory ? prefetchModel(STAGE2_ENCODER) : undefined;
     // Stage 1: SegFormer-B0 + YOLO11n-seg on <=1024x1024 inferenceBitmap (wrapped in 15s timeout)
     emit('progress',{jobId:job.jobId,stage:'stage1',value:0.16});
     const stage1 = await withTimeout(
@@ -1132,7 +1193,10 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
     const infRgba = readRaster(job.inferenceBitmap);
 
     // Stage 2a: MobileSAM TinyViT Encoder (1024x1024)
-    const encoder = await session(rt.samEncoder, STAGE2_ENCODER);
+    const encoderJob = session(rt.samEncoder, STAGE2_ENCODER, encoderBytes);
+    encoderBytes = undefined;
+    const encoder = await encoderJob;
+    let decoderBytes = mobileRuntime && !job.lowMemory ? prefetchModel(STAGE2_DECODER) : undefined;
     emit('progress',{jobId:job.jobId,stage:'stage2-encoder',value:0.38});
     const encRes = await withTimeout(
       encodeImageSam(job.inferenceBitmap, encoder, ort),
@@ -1142,7 +1206,9 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
     embedding = encRes.embedding;
     await releaseMobile(encoder);
     emit('progress',{jobId:job.jobId,stage:'stage2-decoder-load',value:0.46});
-    const decoder = await session(rt.samDecoder, STAGE2_DECODER);
+    const decoderJob = session(rt.samDecoder, STAGE2_DECODER, decoderBytes);
+    decoderBytes = undefined;
+    const decoder = await decoderJob;
     closeRaster(job.inferenceBitmap);
 
     const outScale = Math.min(1, 1920 / Math.max(full.width, full.height));
@@ -1433,27 +1499,30 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
     tempRoom.lastReport = report;
     cachedRoom = tempRoom;
 
-    // Save compact masks to 3-entry LRU cache so switching back to this room is instant
-    if (roomMaskLru.length >= (mobileRuntime ? 1 : 3)) roomMaskLru.shift();
-    roomMaskLru.push({
-      key: roomKey,
-      maskW,
-      maskH,
-      floorAccepted: tempRoom.floorAccepted,
-      floorIoU: tempRoom.floorIoU,
-      floorRejectionReason: tempRoom.floorRejectionReason,
-      floorBinary: tempRoom.floorBinary.slice(),
-      floorAlpha: tempRoom.floorAlpha.slice(),
-      wallAccepted: tempRoom.wallAccepted,
-      wallIoU: tempRoom.wallIoU,
-      wallRejectionReason: tempRoom.wallRejectionReason,
-      wallBinary: tempRoom.wallBinary.slice(),
-      wallAlpha: tempRoom.wallAlpha.slice(),
-      wallComponentsBinary: tempRoom.wallComponentsBinary.map((b) => b.slice()),
-      wallComponentsAlpha: tempRoom.wallComponentsAlpha.map((a) => a.slice()),
-      protectedMask: tempRoom.protectedMask.slice(),
-      reportTemplate: report,
-    });
+    // Do not retain a second copy of the masks when retrying under memory pressure.
+    if (!job.lowMemory) {
+      // Save compact masks to 3-entry LRU cache so switching back to this room is instant
+      if (roomMaskLru.length >= (mobileRuntime ? 1 : 3)) roomMaskLru.shift();
+      roomMaskLru.push({
+        key: roomKey,
+        maskW,
+        maskH,
+        floorAccepted: tempRoom.floorAccepted,
+        floorIoU: tempRoom.floorIoU,
+        floorRejectionReason: tempRoom.floorRejectionReason,
+        floorBinary: tempRoom.floorBinary.slice(),
+        floorAlpha: tempRoom.floorAlpha.slice(),
+        wallAccepted: tempRoom.wallAccepted,
+        wallIoU: tempRoom.wallIoU,
+        wallRejectionReason: tempRoom.wallRejectionReason,
+        wallBinary: tempRoom.wallBinary.slice(),
+        wallAlpha: tempRoom.wallAlpha.slice(),
+        wallComponentsBinary: tempRoom.wallComponentsBinary.map((b) => b.slice()),
+        wallComponentsAlpha: tempRoom.wallComponentsAlpha.map((a) => a.slice()),
+        protectedMask: tempRoom.protectedMask.slice(),
+        reportTemplate: report,
+      });
+    }
 
     emit(
       'complete',
@@ -1485,17 +1554,29 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
   }
 }
 
-async function handleApplyTexture(job: Extract<WorkerJob, { type: 'apply-texture' }>) {
-  if (!runtimeReady) {
-    emit('runtime-loading', { jobId: job.jobId });
+function getRoomRenderCv(room: CachedRoomState): Promise<OpenCVApi> {
+  if (room.lastReport.surfaceSource === 'annotated-sample') {
+    return withTimeout(loadOpenCVInWorker(import.meta.env.BASE_URL), MODEL_LOAD_TIMEOUT_MS, 'load:opencv.js');
   }
-  const rt = await getRuntimeSingleton();
-  emit('inference-started', { jobId: job.jobId });
-  const applyStart = performance.now();
-  if (!cachedRoom) {
+  return getRuntimeSingleton().then((runtime) => runtime.cv);
+}
+
+async function handleApplyTexture(job: Extract<WorkerJob, { type: 'apply-texture' }>) {
+  const room = cachedRoom;
+  if (!room) {
     closeRaster(job.tileBitmap);
     throw new Error('NO_ACTIVE_ROOM_SEGMENTATION');
   }
+  const needsVisionRuntime = room.lastReport.surfaceSource !== 'annotated-sample';
+  if (needsVisionRuntime && !runtimeReady) {
+    emit('runtime-loading', { jobId: job.jobId });
+  }
+  const cv = await getRoomRenderCv(room).catch((error: unknown) => {
+    closeRaster(job.tileBitmap);
+    throw error;
+  });
+  if (needsVisionRuntime) emit('inference-started', { jobId: job.jobId });
+  const applyStart = performance.now();
 
   // Copy tile bitmap onto reusable OffscreenCanvas and immediately close ImageBitmap
   if (job.tileBitmap) {
@@ -1509,30 +1590,30 @@ async function handleApplyTexture(job: Extract<WorkerJob, { type: 'apply-texture
     }
   }
   activeTiles[job.surface].settings = { ...job.settings };
-  cachedRoom.showMaskHighlight = job.showMaskHighlight;
+  room.showMaskHighlight = job.showMaskHighlight;
 
   // Publish one complete frame. A wall-only frame dropped an already applied floor
   // and forced the most expensive warp to run twice on a material change.
-  const fullFrame = renderFullResFrameInWorker(rt.cv, cachedRoom, true, true, job.showMaskHighlight);
-  const memSnap = recordMemory(rt.cv, job.mainJsHeapBytes);
+  const fullFrame = renderFullResFrameInWorker(cv, room, true, true, job.showMaskHighlight);
+  const memSnap = recordMemory(cv, job.mainJsHeapBytes);
   const totalApplyMs = performance.now() - applyStart;
 
   const updatedReport: PipelineReport = {
-    ...cachedRoom.lastReport,
+    ...room.lastReport,
     stage4_ms: Math.round(fullFrame.stage4Ms),
     stage5_ms: Math.round(fullFrame.stage5Ms),
-    total_pipeline_ms: Math.round(cachedRoom.lastReport.total_detection_ms + totalApplyMs),
+    total_pipeline_ms: Math.round(room.lastReport.total_detection_ms + totalApplyMs),
     memory: memSnap,
     memoryHistory: [...memoryHistory],
   };
-  cachedRoom.lastReport = updatedReport;
+  room.lastReport = updatedReport;
 
   emit(
     'apply-complete',
     {
       jobId: job.jobId,
-      width: cachedRoom.origW,
-      height: cachedRoom.origH,
+      width: room.origW,
+      height: room.origH,
       buffer: fullFrame.frameBuffer,
       applyMs: Math.round(totalApplyMs),
       report: updatedReport,
@@ -1543,10 +1624,10 @@ async function handleApplyTexture(job: Extract<WorkerJob, { type: 'apply-texture
 
 async function handleToggleHighlight(job: Extract<WorkerJob, { type: 'toggle-highlight' }>) {
   if (!cachedRoom) return;
-  const rt = await getRuntimeSingleton();
-  emit('inference-started', { jobId: job.jobId });
+  const cv = await getRoomRenderCv(cachedRoom);
+  if (cachedRoom.lastReport.surfaceSource !== 'annotated-sample') emit('inference-started', { jobId: job.jobId });
   cachedRoom.showMaskHighlight = job.showMaskHighlight;
-  const frame = renderFullResFrameInWorker(rt.cv, cachedRoom, true, true, job.showMaskHighlight);
+  const frame = renderFullResFrameInWorker(cv, cachedRoom, true, true, job.showMaskHighlight);
   emit(
     'highlight-updated',
     {
@@ -1561,8 +1642,8 @@ async function handleToggleHighlight(job: Extract<WorkerJob, { type: 'toggle-hig
 
 async function handleRefineEdges(job: Extract<WorkerJob, { type: 'refine-edges' }>) {
   if (!cachedRoom) return;
-  const { cv } = await getRuntimeSingleton();
   const room = cachedRoom;
+  const cv = await getRoomRenderCv(room);
   const base = room.tuningBase ?? {
     floorBinary: room.floorBinary,
     wallBinary: room.wallBinary,
@@ -1592,7 +1673,7 @@ async function handleRefineEdges(job: Extract<WorkerJob, { type: 'refine-edges' 
 async function handleMaskBrush(job: Extract<WorkerJob, { type: 'brush-mask' }>) {
   const room = cachedRoom;
   if (!room) throw new Error('NO_ACTIVE_ROOM_SEGMENTATION');
-  const { cv } = await getRuntimeSingleton();
+  const cv = await getRoomRenderCv(room);
   const manual = room.manualEdits ?? (room.manualEdits = {});
   if (job.brush) {
     const edits = manual[job.surface] ?? (manual[job.surface] = new Int16Array(room.maskW * room.maskH));
@@ -1666,6 +1747,11 @@ async function processQueue(): Promise<void> {
           handleExportMasks(nextJob);
         }
       } catch (err) {
+        // A runtime or model error can happen before handleProcessRoom consumes either raster.
+        if (nextJob.type === 'process-room') {
+          closeRaster(nextJob.inferenceBitmap);
+          closeRaster(nextJob.fullResBitmap);
+        }
         emit('error', { jobId: nextJob.jobId, message: String(err) });
       }
     }
@@ -1700,11 +1786,5 @@ scope.onmessage = ({ data }: MessageEvent<WorkerJob>) => {
   void processQueue();
 };
 
-// Warm validated model bytes, not WASM sessions, on mobile.
-// Stop after the active fetch when a room job arrives; in-flight reads are shared.
-if(mobileRuntime && typeof caches !== 'undefined') setTimeout(async()=>{
- for(const file of [STAGE1_SEMANTIC_MODEL, STAGE1_YOLO_MODEL, STAGE2_ENCODER, STAGE2_DECODER]){
-   if(isProcessing)break;
-   try{await fetchModelBytesCached(modelUrl(file));}catch{break;}
- }
-},700);
+// Model downloads begin only when a room job needs inference. Creating the
+// worker for browsing the catalogue or previewing a guided demo is cheap.

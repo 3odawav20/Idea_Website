@@ -110,6 +110,7 @@ export interface MemorySnapshot {
 }
 
 export interface PipelineReport {
+  surfaceSource?: 'annotated-sample';
   provider: 'wasm';
   numThreads: number;
   proxy: boolean;
