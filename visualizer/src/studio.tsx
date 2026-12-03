@@ -147,7 +147,6 @@ export default function App() {
   const [zoom, setZoom] = useState(100);
   const [report, setReport] = useState<PipelineReport | null>(null);
   const [detSummary, setDetSummary] = useState<DetectionSummary | null>(null);
-  const [reportOpen, setReportOpen] = useState(false);
   const [brushMode, setBrushMode] = useState<'hand' | MaskBrush['mode']>('hand');
   const [brushSize, setBrushSize] = useState(7);
   const [brushFeather, setBrushFeather] = useState(55);
@@ -755,16 +754,13 @@ export default function App() {
       ? pendingProduct
       : currentMat.product || available[0] || null;
 
+  const readyLabel = tr('Ready for your room', 'جاهز لاستقبال صورتك');
+  const preparingLabel = tr('Preparing your room…', 'جاري تجهيز الغرفة…');
   const stageLabel: Record<string, string> = {
-    idle: tr('Ready for your room', 'جاهز لصورتك'),
-    'loading-models': tr('Preparing the room analysis…', 'بنجهّز تحليل الغرفة…'),
-    stage1: tr('Detecting surfaces…', 'بنحدد الأرضية والحوائط…'),
-    'stage2-wall': tr('Identifying walls…', 'بنحدد الحوائط…'),
-    'stage2-floor': tr('Identifying the floor…', 'بنحدد الأرضية…'),
-    'stage2-furniture': tr('Protecting furniture and rugs…', 'جاري المعالجة… حماية الأثاث والسجاد'),
-    applying: tr('Applying the material…', 'جاري المعالجة… تطبيق الخامة'),
-    complete: tr('Automatic detection complete · select or apply a tile', 'اكتمل التحليل · اختر خامة'),
-    error: tr('Analysis stopped · see the message below', 'توقفت المعالجة'),
+    idle: readyLabel,
+    applying: tr('Applying material…', 'جاري تطبيق الخامة…'),
+    complete: tr('Ready — choose a material', 'جاهز — اختر الخامة'),
+    error: tr('Please try again', 'يرجى المحاولة مرة أخرى'),
   };
 
   const editingMask = !!room && !!detSummary && left && brushMode !== 'hand' && comparison === 0;
@@ -948,14 +944,11 @@ export default function App() {
           <div className="subbar" data-testid="status-subbar">
             <div>
               <span className={`status-dot ${isProcessing ? 'busy' : ''}`} />
-              {isProcessing ? `${tr('Processing…', 'جاري المعالجة…')} · ${stageLabel[stage] || stage}` : stageLabel[stage] || stage}
+              {stageLabel[stage] || preparingLabel}
             </div>
             <div>
               <button onClick={() => setLeft(!left)}>{tr('Surfaces', 'الأسطح')}</button>
               <button onClick={() => setRight(!right)}>{tr('Materials', 'الخامات')}</button>
-              <button className="report-toggle" onClick={() => setReportOpen(!reportOpen)}>
-                {tr('Pipeline report', 'تقرير التحليل')}
-              </button>
             </div>
           </div>
 
@@ -991,18 +984,11 @@ export default function App() {
                   ))}
                 </div>
 
-                <p className="surface-hint">
-                  {tr(
-                    'Floor and wall detection runs in the background and protects furniture.',
-                    'تتم المعالجة تدريجيًا في الخلفية: الحوائط أولاً ثم الأرضية ثم حماية الأثاث.',
-                  )}
-                </p>
 
                 {isProcessing && (
                   <div className="analysis-state" role="status" data-testid="processing-indicator">
                     <span className="analysis-spinner" />
                     <b>{tr('Processing…', 'جاري المعالجة…')}</b>
-                    <small>{stageLabel[stage]}</small>
                     <progress max={1} value={progress} />
                   </div>
                 )}
@@ -1217,25 +1203,10 @@ export default function App() {
               {error && (
                 <div className="error" role="alert">
                   <b>{tr('Notice', 'تنبيه')}</b>
-                  <span>{tr('We could not complete this step. Try again or use a clearer room photo.', 'ما قدرناش نكمّل الخطوة. جرّب تاني أو استخدم صورة أوضح للغرفة.')}</span>
+                  <span>{tr('Could not complete the operation. Please try again.', 'تعذر إكمال العملية. يرجى المحاولة مرة أخرى.')}</span>
                 </div>
               )}
 
-              {reportOpen && report && (
-                <div className="report">
-                  <div className="report-header">
-                    <h2>{tr('Room analysis', 'تقرير مراحل التشغيل والذاكرة')}</h2>
-                    <button type="button" onClick={() => setReportOpen(false)}>{tr('Close', 'إغلاق')}</button>
-                  </div>
-                  <pre dir="ltr" data-testid="inference-report">
-                    {JSON.stringify({
-                      [tr('Duration (seconds)', 'المدة (ثواني)')]: Math.round(report.total_detection_ms / 100) / 10,
-                      [tr('Floor recognized', 'تم تحديد الأرضية')]: report.floorAccepted ? tr('Yes','نعم') : tr('No','لا'),
-                      [tr('Walls recognized', 'تم تحديد الحوائط')]: report.wallAccepted ? tr('Yes','نعم') : tr('No','لا'),
-                    }, null, 2)}
-                  </pre>
-                </div>
-              )}
             </section>
 
             {right && (
