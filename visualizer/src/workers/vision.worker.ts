@@ -35,12 +35,13 @@ const STAGE1_YOLO_MODEL = 'yolo11n_seg_uint8.onnx';
 const STAGE2_ENCODER = 'mobilesam_encoder_uint8.onnx';
 const STAGE2_DECODER = 'mobilesam_decoder_uint8.onnx';
 const MODEL_LOAD_TIMEOUT_MS = 240_000;
-const INFERENCE_TIMEOUT_MS = 50_000;
+
 
 // Bounded multi-core WASM SIMD thread count (up to 4 threads when crossOriginIsolated) and proxy = false
 const hwCores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4;
 // Mobile browsers have tighter WASM memory budgets, even when cross-origin isolated.
 const mobileRuntime = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+const INFERENCE_TIMEOUT_MS = mobileRuntime ? 180_000 : 50_000;
 const wasmThreads =
   !mobileRuntime && self.crossOriginIsolated ? Math.min(4, Math.max(2, hwCores)) : 1;
 ort.env.wasm.wasmPaths = {
@@ -198,7 +199,12 @@ async function validModelBytes(response: Response, url: string): Promise<Uint8Ar
   return bytes;
 }
 
-async function fetchModelBytesCached(url: string): Promise<Uint8Array> {
+const modelFetches = new Map<string,Promise<Uint8Array>>();
+function fetchModelBytesCached(url:string):Promise<Uint8Array>{
+ const existing=modelFetches.get(url);if(existing)return existing;
+ const promise=readModelBytes(url).finally(()=>modelFetches.delete(url));modelFetches.set(url,promise);return promise;
+}
+async function readModelBytes(url: string): Promise<Uint8Array> {
   let cache: Cache | undefined;
   if (typeof caches !== 'undefined') {
     try {
@@ -1099,16 +1105,18 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
     if (index >= 0) mobileSessions.splice(index, 1);
   }
   try {
+    emit('progress', {jobId:job.jobId,stage:'stage1-loading',value:0.10});
     const segformer = await session(rt.segformer, STAGE1_SEMANTIC_MODEL, firstModel);
     firstModel = undefined;
     const yolo = await session(rt.yolo, STAGE1_YOLO_MODEL);
     // Stage 1: SegFormer-B0 + YOLO11n-seg on <=1024x1024 inferenceBitmap (wrapped in 15s timeout)
+    emit('progress',{jobId:job.jobId,stage:'stage1',value:0.16});
     const stage1 = await withTimeout(
       runStage1Detection(job.inferenceBitmap, segformer, yolo, ort),
       INFERENCE_TIMEOUT_MS,
       'stage1:segformer+yolo',
     );
-    emit('progress', { jobId: job.jobId, stage: 'stage2-wall', value: 0.35 });
+    emit('progress', { jobId: job.jobId, stage: 'stage2-encoder-load', value: 0.35 });
     await releaseMobile(segformer);
     await releaseMobile(yolo);
     const detectedFixtureBoxes = detectFixtureBoxes(stage1);
@@ -1125,12 +1133,15 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
 
     // Stage 2a: MobileSAM TinyViT Encoder (1024x1024)
     const encoder = await session(rt.samEncoder, STAGE2_ENCODER);
+    emit('progress',{jobId:job.jobId,stage:'stage2-encoder',value:0.38});
     const encRes = await withTimeout(
       encodeImageSam(job.inferenceBitmap, encoder, ort),
       INFERENCE_TIMEOUT_MS,
       'stage2:mobilesam-encoder',
     );
     embedding = encRes.embedding;
+    await releaseMobile(encoder);
+    emit('progress',{jobId:job.jobId,stage:'stage2-decoder-load',value:0.46});
     const decoder = await session(rt.samDecoder, STAGE2_DECODER);
     closeRaster(job.inferenceBitmap);
 
@@ -1232,6 +1243,7 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
       [wallPreviewBuf],
     );
 
+    emit('progress',{jobId:job.jobId,stage:'finalizing',value:0.94});
     resolveExclusiveSurfaceMasks(
       floorStep.floor.mask,
       wallStep.wall.mask,
@@ -1422,7 +1434,7 @@ async function handleProcessRoom(job: Extract<WorkerJob, { type: 'process-room' 
     cachedRoom = tempRoom;
 
     // Save compact masks to 3-entry LRU cache so switching back to this room is instant
-    if (roomMaskLru.length >= 3) roomMaskLru.shift();
+    if (roomMaskLru.length >= (mobileRuntime ? 1 : 3)) roomMaskLru.shift();
     roomMaskLru.push({
       key: roomKey,
       maskW,
@@ -1687,3 +1699,12 @@ scope.onmessage = ({ data }: MessageEvent<WorkerJob>) => {
   jobQueue.push(data);
   void processQueue();
 };
+
+// Warm validated model bytes, not WASM sessions, on mobile.
+// Stop after the active fetch when a room job arrives; in-flight reads are shared.
+if(mobileRuntime && typeof caches !== 'undefined') setTimeout(async()=>{
+ for(const file of [STAGE1_SEMANTIC_MODEL, STAGE1_YOLO_MODEL, STAGE2_ENCODER, STAGE2_DECODER]){
+   if(isProcessing)break;
+   try{await fetchModelBytesCached(modelUrl(file));}catch{break;}
+ }
+},700);

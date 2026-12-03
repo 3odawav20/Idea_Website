@@ -150,3 +150,7 @@ public/images/** -filter -diff -merge -text
 public/media/** -filter -diff -merge -text
 public/fonts/** -filter -diff -merge -text
 public/assets/aistudio/** -filter -diff -merge -text
+
+# Small visualizer loading scenes are ordinary Git blobs for cPanel (no LFS runtime).
+visualizer/public/rooms/processing-v1/*.webp -filter -diff -merge -text
+visualizer/dist/rooms/processing-v1/*.webp -filter -diff -merge -text

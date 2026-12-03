@@ -6,6 +6,7 @@ import { DEFAULT_EDGE_TUNING, EDGE_LIMITS, SURFACE_TINT, type EdgeTuning } from 
 import type { TransferableRaster } from './engine/pipeline/rgbaUtil';
 import { productColours } from './catalogueFacets';
 import { visualizerWordmark } from './brandingWordmark';
+import { MobileRoomLoader, isAppleMobile } from './MobileRoomLoader';
 import './studio.css';
 
 interface Product {
@@ -48,6 +49,9 @@ const DEFAULT_SETTINGS: TileInstallationSettings = {
 
 const MODEL_DOWNLOAD_TIMEOUT_MS = 240_000;
 const JOB_TIMEOUT_MS = 65_000;
+const MOBILE_PHASE_TIMEOUT_MS = 240_000;
+const MOBILE_JOB_MAX_MS = 600_000;
+const messageIsRoomFailure = (text:string)=>/Web Worker crashed|out of memory|allocation|wasm memory/i.test(text);
 const MAX_INFERENCE_DIM = 1024;
 const MAX_MOBILE_PHOTO_DIM = 1280;
 type RoomPhoto = HTMLImageElement | HTMLCanvasElement;
@@ -130,6 +134,9 @@ export default function App() {
   const [showMask, setShowMask] = useState(true);
   const [edgeTuning, setEdgeTuning] = useState<EdgeTuning>(DEFAULT_EDGE_TUNING);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [roomLoading,setRoomLoading] = useState(false);
+  const roomLoadingRef = useRef(false);
+  const mobileRoomLoader = isAppleMobile() && roomLoading;
   const [stage, setStage] = useState('idle');
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
@@ -166,7 +173,7 @@ export default function App() {
   const edgeRequestRef = useRef<{ id: number; settings: EdgeTuning }>({ id: 0, settings: DEFAULT_EDGE_TUNING });
   const appliedEdgesRef = useRef<EdgeTuning>(DEFAULT_EDGE_TUNING);
   const pendingJobResolveRef = useRef<
-    Map<number, { resolve: () => void; reject: (err: Error) => void; armInferenceTimeout: () => void }>
+    Map<number, { resolve: () => void; reject: (err: Error) => void; armInferenceTimeout: (fromProgress?: boolean) => void }>
   >(new Map());
   const pendingFrameRef = useRef<{ width: number; height: number; buffer: ArrayBuffer } | null>(null);
   const pendingMaskExportRef = useRef<
@@ -208,20 +215,21 @@ export default function App() {
 
       if (msg.type === 'runtime-loading') {
         setStage('loading-models');
-        setProgress(0.04);
+        setProgress(p => Math.max(p,0.04));
         return;
       }
 
       if (msg.type === 'inference-started') {
         runtimeReadyRef.current = true;
         const pending = pendingJobResolveRef.current.get(msg.jobId);
-        pending?.armInferenceTimeout();
+        pending?.armInferenceTimeout(false);
         return;
       }
 
       if (msg.type === 'progress') {
         setStage(msg.stage);
-        setProgress(msg.value);
+        setProgress(p => Math.max(p,msg.value));
+        pendingJobResolveRef.current.get(msg.jobId)?.armInferenceTimeout(true);
         return;
       }
 
@@ -231,7 +239,7 @@ export default function App() {
         }
         if (msg.phase === 'wall' && typeof msg.wallAccepted === 'boolean') {
           setStage('stage2-wall');
-          setProgress(0.58);
+          setProgress(p => Math.max(p,0.58));
           setDetSummary((prev) => ({
             floorAccepted: prev?.floorAccepted ?? false,
             floorIoU: prev?.floorIoU ?? 0,
@@ -241,7 +249,7 @@ export default function App() {
           }));
         } else if (msg.phase === 'floor' && typeof msg.floorAccepted === 'boolean') {
           setStage('stage2-floor');
-          setProgress(0.84);
+          setProgress(p => Math.max(p,0.84));
           setDetSummary((prev) => ({
             wallAccepted: prev?.wallAccepted ?? false,
             wallIoU: prev?.wallIoU ?? 0,
@@ -395,6 +403,7 @@ export default function App() {
 
     const jobId = nextJobIdRef.current++;
     let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+    let hardTimeout: ReturnType<typeof setTimeout> | null = null;
 
     try {
       const worker = ensureWorker();
@@ -402,19 +411,22 @@ export default function App() {
       const perfMem = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
       message.mainJsHeapBytes = perfMem?.usedJSHeapSize ?? 0;
 
+      const mobileRoomJob = message.type === 'process-room' && isAppleMobile();
       const timeoutPromise = new Promise<never>((_, reject) => {
-        const initialWaitMs = runtimeReadyRef.current ? JOB_TIMEOUT_MS : MODEL_DOWNLOAD_TIMEOUT_MS;
+        if (mobileRoomJob) hardTimeout=setTimeout(()=>reject(new Error('PROCESSING_TIMEOUT_15S')), MOBILE_JOB_MAX_MS);
+        const initialWaitMs = mobileRoomJob ? MOBILE_PHASE_TIMEOUT_MS : runtimeReadyRef.current ? JOB_TIMEOUT_MS : MODEL_DOWNLOAD_TIMEOUT_MS;
         timeoutHandle = setTimeout(() => {
           reject(new Error('PROCESSING_TIMEOUT_15S'));
         }, initialWaitMs);
       });
 
       const jobPromise = new Promise<void>((resolve, reject) => {
-        const armInferenceTimeout = () => {
+        const armInferenceTimeout = (fromProgress = false) => {
+          if (fromProgress && !mobileRoomJob) return;
           if (timeoutHandle) clearTimeout(timeoutHandle);
           timeoutHandle = setTimeout(() => {
             reject(new Error('PROCESSING_TIMEOUT_15S'));
-          }, JOB_TIMEOUT_MS);
+          }, mobileRoomJob ? MOBILE_PHASE_TIMEOUT_MS : JOB_TIMEOUT_MS);
         };
         pendingJobResolveRef.current.set(jobId, { resolve, reject, armInferenceTimeout });
         worker.postMessage(message, transfer);
@@ -439,12 +451,14 @@ export default function App() {
         setError(toastMsg);
         setStage('error');
       } else {
+        if (messageIsRoomFailure(text)) { workerRef.current?.terminate();workerRef.current=null;runtimeReadyRef.current=false; }
         setError(text);
         setStage('error');
       }
       return false;
     } finally {
       if (timeoutHandle) clearTimeout(timeoutHandle);
+      if (hardTimeout) clearTimeout(hardTimeout);
       isProcessingRef.current = false;
       setIsProcessing(false);
     }
@@ -543,8 +557,10 @@ export default function App() {
   }
 
   async function chooseRoom(src: string) {
-    if (isProcessingRef.current) return;
-
+    if (isProcessingRef.current || roomLoadingRef.current) return;
+    roomLoadingRef.current=true;
+    setRoomLoading(true);
+    setError('');setToast('');setStage('reading-photo');setProgress(0);
     try {
       const photo = normalizeRoomSize(await loadImage(src));
       const [origW, origH] = roomDimensions(photo);
@@ -589,7 +605,9 @@ export default function App() {
         };
       });
     } catch (e) {
-      setError(String(e));
+      setError(String(e));setStage('error');
+    } finally {
+      roomLoadingRef.current=false;setRoomLoading(false);
     }
   }
 
@@ -617,7 +635,7 @@ export default function App() {
     const tileSrc = customTileUrl || product?.tiles?.[0];
     if (!tileSrc) return;
 
-    setStage('applying');
+    setStage('applying');setProgress(0);
     const ok = await runLockedWorkerJob(async (jobId) => {
       const texImg = await loadImage(tileSrc);
       const target = surfaceMaterials.current[targetSurface];
@@ -838,6 +856,7 @@ export default function App() {
 
   return (
     <div className={`studio ${dark ? 'night' : 'day'}`} dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+      {mobileRoomLoader && <MobileRoomLoader progress={progress} stage={stage} lang={lang} dark={dark}/>}
       <header className="topbar idea-studio-commandbar">
         <div className="identity">
           <img
@@ -849,7 +868,7 @@ export default function App() {
         <nav aria-label={tr('Workspace toolbar', 'شريط الأدوات')}>
           <button
             className="primary toolbar-upload"
-            disabled={isProcessing}
+            disabled={isProcessing || roomLoading}
             onClick={() => {
               setView('studio');
               window.location.hash = '';
@@ -863,7 +882,7 @@ export default function App() {
             hidden
             type="file"
             accept="image/*"
-            disabled={isProcessing}
+            disabled={isProcessing || roomLoading}
             data-testid="room-upload-input"
             onChange={(e) => {
               const file = e.target.files?.[0];
@@ -876,7 +895,7 @@ export default function App() {
           />
           <button
             className="quick-room"
-            disabled={isProcessing}
+            disabled={isProcessing || roomLoading}
             data-testid="quick-room-1"
             onClick={() => void chooseRoom('/rooms/location test .png')}
           >
@@ -884,7 +903,7 @@ export default function App() {
           </button>
           <button
             className="quick-room"
-            disabled={isProcessing}
+            disabled={isProcessing || roomLoading}
             data-testid="quick-room-2"
             onClick={() => void chooseRoom('/rooms/catalogue-acacia-floor-room.jpg')}
           >
@@ -892,7 +911,7 @@ export default function App() {
           </button>
           <button
             className="quick-room"
-            disabled={isProcessing}
+            disabled={isProcessing || roomLoading}
             data-testid="quick-room-3"
             onClick={() => void chooseRoom('/rooms/catalogue-acacia-grey-room.jpg')}
           >
@@ -961,7 +980,7 @@ export default function App() {
                 </div>
                 <button
                   className="primary apply-action-btn"
-                  disabled={isProcessing}
+                  disabled={isProcessing || roomLoading}
                   onClick={() => uploadRef.current?.click()}
                 >
                   {isProcessing ? tr('Processing…', 'جاري المعالجة…') : tr('Upload Room Photo', 'تحميل صورة الغرفة')}
@@ -970,7 +989,7 @@ export default function App() {
                   {(['floor', 'wall'] as SurfaceKind[]).map((key) => (
                     <button
                       key={key}
-                      disabled={isProcessing}
+                      disabled={isProcessing || roomLoading}
                       className={selected === key ? 'selected' : ''}
                       aria-pressed={selected === key}
                       onClick={() => {
@@ -985,7 +1004,7 @@ export default function App() {
                 </div>
 
 
-                {isProcessing && (
+                {isProcessing && !mobileRoomLoader && (
                   <div className="analysis-state" role="status" data-testid="processing-indicator">
                     <span className="analysis-spinner" />
                     <b>{tr('Processing…', 'جاري المعالجة…')}</b>
@@ -1011,7 +1030,7 @@ export default function App() {
                   <input
                     type="checkbox"
                     data-testid="surface-preview-toggle"
-                    disabled={isProcessing}
+                    disabled={isProcessing || roomLoading}
                     checked={showMask}
                     onChange={(e) => void toggleMaskHighlight(e.target.checked)}
                   />
@@ -1038,7 +1057,7 @@ export default function App() {
                             <span>{tr(en, ar)}</span>
                             <span className="edge-tuning-value"><bdi dir="ltr">{amount}</bdi> {unit}</span>
                           </span>
-                          <input type="range" min={min} max={max} step={1} value={value} disabled={isProcessing}
+                          <input type="range" min={min} max={max} step={1} value={value} disabled={isProcessing || roomLoading}
                             data-testid={`edge-${key}`} aria-label={tr(en, ar)} aria-valuetext={`${amount} ${unit}`}
                             onChange={(event) => {
                               const next = Number(event.currentTarget.value);
@@ -1053,13 +1072,13 @@ export default function App() {
                   <section className="mask-brush-controls" aria-labelledby="mask-brush-heading">
                     <h3 id="mask-brush-heading">{tr('Edit selected area', 'تعديل تحديد السطح')}</h3>
                     <div className="mask-brush-tools">
-                      <button type="button" data-testid="mask-hand" disabled={isProcessing}
+                      <button type="button" data-testid="mask-hand" disabled={isProcessing || roomLoading}
                         aria-pressed={brushMode === 'hand'} onClick={() => setBrushMode('hand')}>{tr('Move / scroll', 'تحريك وتمرير')}</button>
-                      <button type="button" data-testid="mask-reset" disabled={isProcessing}
+                      <button type="button" data-testid="mask-reset" disabled={isProcessing || roomLoading}
                         onClick={() => void sendMaskBrush(selected)}>{tr('Reset edits', 'إلغاء الرسم اليدوي')}</button>
-                      <button type="button" data-testid="mask-erase" disabled={isProcessing}
+                      <button type="button" data-testid="mask-erase" disabled={isProcessing || roomLoading}
                         aria-pressed={brushMode === 'erase'} onClick={() => { setComparison(0); setBrushMode('erase'); }}>{tr('Eraser', 'ممحاة')}</button>
-                      <button type="button" data-testid="mask-add" disabled={isProcessing}
+                      <button type="button" data-testid="mask-add" disabled={isProcessing || roomLoading}
                         aria-pressed={brushMode === 'add'} onClick={() => { setComparison(0); setBrushMode('add'); }}>{tr('Add brush', 'قلم إضافة')}</button>
                     </div>
                     <p className="helper">{tr('Edits affect the selected surface. Use Move / scroll to navigate the preview.', 'الرسم على السطح المحدد فقط. اختار تحريك وتمرير عشان تحرّك المعاينة.')}</p>
@@ -1140,7 +1159,7 @@ export default function App() {
                       <button
             className="primary toolbar-upload"
                         data-testid="hero-upload-button"
-                        disabled={isProcessing}
+                        disabled={isProcessing || roomLoading}
                         onClick={() => uploadRef.current?.click()}
                       >
                         {tr('Upload your room', 'تحميل صورة الغرفة')}
@@ -1148,7 +1167,7 @@ export default function App() {
                       <div className="studio-sample-caption">{tr('Or explore a sample room', 'أو جرّب إحدى الغرف')}</div>
                       <div className="sample-actions sample-actions-3">
                         <button
-                          disabled={isProcessing}
+                          disabled={isProcessing || roomLoading}
                           data-testid="sample-room-1"
                           onClick={() => void chooseRoom('/rooms/location test .png')}
                         >
@@ -1156,7 +1175,7 @@ export default function App() {
                           <span>{tr('Test Room 1 · Bathroom', 'غرفة اختبار ١ · حمام')}</span>
                         </button>
                         <button
-                          disabled={isProcessing}
+                          disabled={isProcessing || roomLoading}
                           data-testid="sample-room-2"
                           onClick={() => void chooseRoom('/rooms/catalogue-acacia-floor-room.jpg')}
                         >
@@ -1164,7 +1183,7 @@ export default function App() {
                           <span>{tr('Test Room 2 · Living Room', 'غرفة اختبار ٢ · معيشة')}</span>
                         </button>
                         <button
-                          disabled={isProcessing}
+                          disabled={isProcessing || roomLoading}
                           data-testid="sample-room-3"
                           onClick={() => void chooseRoom('/rooms/catalogue-acacia-grey-room.jpg')}
                         >
@@ -1301,7 +1320,7 @@ export default function App() {
                       min={0}
                       max={10}
                       step={0.5}
-                      disabled={isProcessing}
+                      disabled={isProcessing || roomLoading}
                       value={currentMat.settings.groutMm}
                       onChange={(e) => void updateSetting('groutMm', +e.target.value)}
                     />
@@ -1311,7 +1330,7 @@ export default function App() {
                     {tr('Grout color', 'لون الفاصل')}
                     <input
                       type="color"
-                      disabled={isProcessing}
+                      disabled={isProcessing || roomLoading}
                       value={currentMat.settings.groutColor}
                       onChange={(e) => void updateSetting('groutColor', e.target.value)}
                     />
@@ -1319,7 +1338,7 @@ export default function App() {
                   <label>
                     {tr('Pattern', 'نمط التركيب')}
                     <select
-                      disabled={isProcessing}
+                      disabled={isProcessing || roomLoading}
                       value={currentMat.settings.pattern}
                       onChange={(e) =>
                         void updateSetting('pattern', e.target.value as 'grid' | 'stagger')
@@ -1342,7 +1361,7 @@ export default function App() {
                         role="listitem"
                         className={`product ${chosen ? 'chosen' : ''}`}
                         aria-pressed={chosen}
-                        disabled={isProcessing}
+                        disabled={isProcessing || roomLoading}
                         data-product-id={product.id}
                         onClick={() => void pickProduct(product)}
                       >
