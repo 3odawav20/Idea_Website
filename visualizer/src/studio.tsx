@@ -119,9 +119,9 @@ export default function App() {
     window.location.hash === '#licenses' ? 'licenses' : 'studio',
   );
   const [lang, setLang] = useState<'en' | 'ar'>(() =>
-    localStorage.getItem('idea.lang') === 'ar' ? 'ar' : 'en',
+    localStorage.getItem('idea-language') === 'ar' ? 'ar' : 'en',
   );
-  const [dark, setDark] = useState(() => localStorage.getItem('idea.theme') !== 'light');
+  const [dark, setDark] = useState(() => localStorage.getItem('idea.theme') === 'dark');
   const tr = (en: string, ar: string) => (lang === 'ar' ? ar : en);
 
   const [room, setRoom] = useState<RoomPhoto | null>(null);
@@ -456,15 +456,18 @@ export default function App() {
     return () => window.removeEventListener('hashchange', syncHash);
   }, []);
 
+  // The storefront providers own language and theme; observe their real DOM preferences.
   useEffect(() => {
-    localStorage.setItem('idea.lang', lang);
-    document.documentElement.lang = lang;
-    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
-  }, [lang]);
-
-  useEffect(() => {
-    localStorage.setItem('idea.theme', dark ? 'dark' : 'light');
-  }, [dark]);
+    const sync = () => {
+      setLang(document.documentElement.dataset.locale === 'ar' ? 'ar' : 'en');
+      if (window.scrollX !== 0) window.scrollTo(0, window.scrollY);
+      setDark(document.documentElement.dataset.theme === 'dark');
+    };
+    const observer = new MutationObserver(sync);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-locale','data-theme'] });
+    sync();
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     if (stage !== 'complete' || isProcessing || isProcessingRef.current || edgeTuning === edgeRequestRef.current.settings) return;
@@ -837,7 +840,6 @@ export default function App() {
     <div className={`studio ${dark ? 'night' : 'day'}`} dir={lang === 'ar' ? 'rtl' : 'ltr'}>
       <header className="topbar idea-studio-commandbar">
         <div className="identity">
-          <a href="/" aria-label="IDEA Home" style={{display:"inline-flex",alignItems:"center",flexShrink:0}}><img className="brand" src={asset('/branding/idea-official-cream.png')} alt="IDEA" /></a>
           <img
             className="wordmark"
             src={visualizerWordmark}
@@ -914,12 +916,6 @@ export default function App() {
             }}
           >
             {tr('Licenses', 'التراخيص')}
-          </button>
-          <button className="language-button" onClick={() => setLang(lang === 'en' ? 'ar' : 'en')}>
-            {lang === 'en' ? 'العربية' : 'English'}
-          </button>
-          <button className="theme-button" onClick={() => setDark(!dark)} aria-pressed={dark} aria-label={tr('Toggle theme', 'تبديل المظهر')}>
-            {dark ? tr('Light', 'فاتح') : tr('Dark', 'داكن')}
           </button>
         </nav>
       </header>
