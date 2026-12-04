@@ -562,7 +562,7 @@ export function AiVisualizerStudio() {
     <main className="idea-studio" lang={locale} dir={ar ? "rtl" : "ltr"}>
       <header className="idea-studio-commandbar">
         <div>
-          <span className="idea-studio-brandmark"><IdeaLogo compact /></span>
+          <Link to="/" className="idea-studio-brandmark" aria-label={tr("العودة إلى الصفحة الرئيسية", "Back to home", "Retour à l’accueil")} title={tr("العودة إلى الصفحة الرئيسية", "Back to home", "Retour à l’accueil")}><IdeaLogo compact /></Link>
           <span className="idea-studio-brand-copy"><small>{tr("محاكي الخامات", "SURFACE VISUALIZER")}</small></span>
         </div>
         <div className="idea-studio-command-status">
